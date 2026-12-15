@@ -29,103 +29,378 @@
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
-  --font-sans: 'Geist Variable', sans-serif;
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+/* Modern Web Guidance (dark-mode): apply color-scheme on :root for viewport scrollbars & native UI */
 :root {
+  color-scheme: dark;
+  accent-color: #38bdf8;
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.809 0.105 251.813);
-  --chart-2: oklch(0.623 0.214 259.815);
-  --chart-3: oklch(0.546 0.245 262.881);
-  --chart-4: oklch(0.488 0.243 264.376);
-  --chart-5: oklch(0.424 0.199 265.638);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.809 0.105 251.813);
-  --chart-2: oklch(0.623 0.214 259.815);
-  --chart-3: oklch(0.546 0.245 262.881);
-  --chart-4: oklch(0.488 0.243 264.376);
-  --chart-5: oklch(0.424 0.199 265.638);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  /* Refined dark neutral palette (Linear / Vercel / SpaceX flight telemetry aesthetic) */
+  --background: #09090b;
+  --foreground: #f4f4f5;
+  --card: #111114;
+  --card-foreground: #f4f4f5;
+  --popover: #141418;
+  --popover-foreground: #f4f4f5;
+  --primary: #fafafa;
+  --primary-foreground: #09090b;
+  --secondary: #18181b;
+  --secondary-foreground: #e4e4e7;
+  --muted: #18181b;
+  --muted-foreground: #a1a1aa;
+  --accent: #1f1f24;
+  --accent-foreground: #f4f4f5;
+  --destructive: #f43f5e;
+  --destructive-foreground: #fff1f2;
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.12);
+  --ring: rgba(56, 189, 248, 0.45);
+
+  /* High-contrast scrollbar tokens (>= 3:1 contrast against track and surface) */
+  --scrollbar-thumb: #63636e;
+  --scrollbar-track: #111114;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    margin: 0;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   body {
-    @apply bg-background text-foreground;
+    background-color: var(--background);
+    color: var(--foreground);
+    overflow-x: clip;
   }
-  html {
-    @apply font-sans;
+
+  ::selection {
+    background-color: rgba(56, 189, 248, 0.25);
+    color: #f8fafc;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Standard custom scrollbar + WebKit fallback per modern-web-guidance */
+.sl-scroller {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+@supports not (scrollbar-color: auto) {
+  :root,
+  .sl-scroller {
+    scrollbar-width: auto;
+  }
+
+  :root::-webkit-scrollbar,
+  .sl-scroller::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  :root::-webkit-scrollbar-thumb,
+  .sl-scroller::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+
+  :root::-webkit-scrollbar-track,
+  .sl-scroller::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+/* =====================================================================
+   Responsive Data Table (modern-web-guidance: responsive-table)
+   Uses sticky thead/row-headers + @container stacked cards under 640px
+   ===================================================================== */
+.sl-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(520px, 68vh);
+  container-type: inline-size;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+
+.sl-table-wrap:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.sl-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.8125rem;
+}
+
+.sl-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: #141418;
+}
+
+.sl-table thead th {
+  padding: 0.75rem 0.875rem;
+  text-align: left;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #a1a1aa;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.sl-table tbody th,
+.sl-table tbody td {
+  padding: 0.75rem 0.875rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.sl-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: #111114;
+  text-align: left;
+  font-weight: 500;
+  color: #f4f4f5;
+}
+
+.sl-table tbody tr {
+  transition: background-color 140ms ease;
+}
+
+.sl-table tbody tr:hover,
+.sl-table tbody tr:hover th {
+  background-color: #18181d;
+}
+
+.sl-table tbody tr[data-selected="true"],
+.sl-table tbody tr[data-selected="true"] th {
+  background-color: rgba(56, 189, 248, 0.08);
+}
+
+@container (width < 640px) {
+  .sl-table,
+  .sl-table thead,
+  .sl-table tbody,
+  .sl-table tr,
+  .sl-table th,
+  .sl-table td {
+    display: block;
+  }
+
+  .sl-table thead {
+    display: none;
+  }
+
+  .sl-table tbody {
+    padding: 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .sl-table tbody tr {
+    border: 1px solid var(--border);
+    border-radius: 0.625rem;
+    background: #141418;
+    overflow: hidden;
+  }
+
+  .sl-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: #18181d;
+    border-bottom: 1px solid var(--border);
+    white-space: normal;
+  }
+
+  .sl-table tbody td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.5rem 0.875rem;
+    white-space: normal;
+    text-align: right;
+  }
+
+  .sl-table tbody td::before {
+    content: attr(data-label);
+    font-size: 0.75rem;
+    color: #a1a1aa;
+    font-weight: 500;
+    text-align: left;
+  }
+}
+
+/* =====================================================================
+   Single-row accessible Tabs (modern-web-guidance: tabs)
+   Non-color-only border-bottom indicator (survives Forced Colors Mode)
+   ===================================================================== */
+.sl-tablist {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  overflow-x: auto;
+  scroll-snap-type: inline proximity;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
+}
+
+.sl-tablist::-webkit-scrollbar {
+  display: none;
+}
+
+.sl-tab {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
+  padding: 0.625rem 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #a1a1aa;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 150ms ease;
+}
+
+.sl-tab:hover {
+  color: #f4f4f5;
+}
+
+.sl-tab[aria-selected="true"] {
+  color: #fafafa;
+}
+
+.sl-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2px solid #f4f4f5;
+}
+
+/* =====================================================================
+   Native <dialog> Swipe-Snap Navigation Drawer
+   (modern-web-guidance: navigation-drawer)
+   ===================================================================== */
+.sl-drawer {
+  --drawer-width: min(19rem, 82dvw, 100dvw - 24px);
+  --drawer-backdrop: 0;
+
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  overflow: visible;
+}
+
+.sl-drawer::backdrop {
+  background: #000000;
+  opacity: calc(var(--drawer-backdrop) * 0.65);
+}
+
+.sl-drawer-scroller {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--drawer-width) 100%;
+  overflow-x: scroll;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+}
+
+.sl-drawer-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sl-drawer-scroller {
+    scroll-behavior: smooth;
+  }
+}
+
+.sl-drawer-scroller::after {
+  content: "";
+  scroll-snap-align: end;
+  scroll-initial-target: nearest;
+}
+
+.sl-drawer-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100svh;
+  background: #0c0c0f;
+  color: #f4f4f5;
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  scroll-snap-align: start;
+  scrollbar-width: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  @property --drawer-backdrop {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+  }
+
+  .sl-drawer {
+    timeline-scope: --sl-drawer-fade;
+    animation: sl-drawer-backdrop-fade linear both;
+    animation-timeline: --sl-drawer-fade;
+  }
+
+  .sl-drawer-scroller {
+    scroll-timeline: --sl-drawer-fade x;
+  }
+
+  @keyframes sl-drawer-backdrop-fade {
+    0% {
+      --drawer-backdrop: 1;
+    }
+    100% {
+      --drawer-backdrop: 0;
+    }
   }
 }

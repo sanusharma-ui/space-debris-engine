@@ -1,1699 +1,399 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
   Activity,
-  AlertTriangle,
-  BarChart3,
-  CheckCircle2,
-  Copy,
-  Database,
-  Download,
-  FileJson,
-  Loader2,
+  Compass,
+  FlaskConical,
   Menu,
-  Moon,
-  Radar,
-  Rocket,
-  Satellite,
-  ShieldAlert,
-  Sparkles,
-  Sun,
-  Trash2,
-  Upload,
-  X,
-  LayoutDashboard,
-  Settings2,
   Orbit,
-  Bell,
+  Radar,
+  RefreshCw,
+  Satellite,
+  Settings,
+  Sun,
 } from "lucide-react";
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  PieChart,
-  Pie,
-  Cell,
-  AreaChart,
-  Area,
-} from "recharts";
 
-import "./App.css";
+import { api, getApiBase, setApiBase } from "./lib/api";
+import { MobileNavDrawer } from "./components/MobileNavDrawer";
+import { LiveScanView } from "./components/LiveScanView";
+import { DeepSpaceView } from "./components/DeepSpaceView";
+import { SpaceEventsView } from "./components/SpaceEventsView";
+import { WorkbenchView } from "./components/WorkbenchView";
 
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
-
-const EARTH_RADIUS = 6378137.0;
-const DEFAULT_ALTITUDE = 400000.0;
-const SATELLITE_SPEED = 7500.0;
-const SPREAD = 5000.0;
-const REL_VEL_SPREAD = 20.0;
-
-const INPUT_MODE_OPTIONS = [
-  { value: "real-tle", label: "REAL TLE / NORAD", icon: Satellite },
-  { value: "manual", label: "MANUAL DEMO", icon: Sparkles },
+const NAV_ITEMS = [
+  { id: "live-scan", label: "Live Scan", desc: "CelesTrak · Engine-1/2", icon: Radar },
+  { id: "deep-space", label: "Deep Space", desc: "Voyager 1/2 · JWST · ISS", icon: Compass },
+  { id: "space-events", label: "Weather & Events", desc: "NOAA · Launches · NEOs", icon: Sun },
+  { id: "workbench", label: "Workbench", desc: "Avoidance · Monte Carlo", icon: FlaskConical },
 ];
 
-const RUN_MODE_OPTIONS = [
-  { value: "auto", label: "AUTO" },
-  { value: "engine1", label: "FAST / ENGINE-1" },
-  { value: "engine2", label: "ACCURATE / ENGINE-2" },
-  { value: "pipeline", label: "PIPELINE" },
-];
+export default function App() {
+  const [activeView, setActiveView] = useState("live-scan");
+  const [apiBase, setApiBaseState] = useState(getApiBase);
+  const [apiInput, setApiInput] = useState(getApiBase);
+  const [showApiConfig, setShowApiConfig] = useState(false);
+  const [backendOnline, setBackendOnline] = useState(null);
 
-const DEBRIS_SOURCE_OPTIONS = [
-  { value: "backend", label: "Use backend list", icon: Database },
-  { value: "upload", label: "Upload / paste IDs", icon: Upload },
-];
+  const [catalogMeta, setCatalogMeta] = useState(null);
+  const [scanData, setScanData] = useState(null);
+  const [scanLoading, setScanLoading] = useState(false);
+  const [scanError, setScanError] = useState("");
 
-const sectionMotion = {
-  initial: { opacity: 0, y: 18 },
-  whileInView: { opacity: 1, y: 0 },
-  viewport: { once: true, amount: 0.12 },
-  transition: { duration: 0.45, ease: "easeOut" },
-};
+  const [spaceOverview, setSpaceOverview] = useState(null);
+  const [spaceLoading, setSpaceLoading] = useState(false);
 
-function cn(...classes) {
-  return classes.filter(Boolean).join(" ");
-}
+  const [workbenchPrefill, setWorkbenchPrefill] = useState(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerRef = useRef(null);
 
-function rand(min, max) {
-  return Math.random() * (max - min) + min;
-}
+  const checkHealthAndBootstrap = useCallback(
+    async (base) => {
+      try {
+        await api.health(base);
+        setBackendOnline(true);
+      } catch {
+        setBackendOnline(false);
+        return;
+      }
 
-function truncateId(value, len = 12) {
-  const str = String(value ?? "—");
-  return str.length > len ? `${str.slice(0, len)}…` : str;
-}
+      // Fetch catalog metadata and Space Lab overview concurrently
+      api
+        .getLiveGroups(base)
+        .then((res) => setCatalogMeta(res))
+        .catch(() => {});
 
-function sampleDebrisOrbit(
-  baseRadius,
-  satSpeed,
-  spread,
-  relVelSpread,
-  allowInclination,
-) {
-  const theta = rand(0, Math.PI * 2);
-  const radial = rand(-spread, spread);
-  const zPerturb = allowInclination ? rand(-spread / 10, spread / 10) : 0;
-  const r = baseRadius + radial;
-
-  const x = r * Math.cos(theta);
-  const y = r * Math.sin(theta);
-  const z = zPerturb;
-
-  const vMag = satSpeed + rand(-relVelSpread, relVelSpread);
-  const vx = -vMag * Math.sin(theta) + rand(-relVelSpread, relVelSpread);
-  const vy = vMag * Math.cos(theta) + rand(-relVelSpread, relVelSpread);
-  const vz = allowInclination ? rand(-relVelSpread / 10, relVelSpread / 10) : 0;
-
-  return {
-    pos: { x, y, z },
-    vel: { x: vx, y: vy, z: vz },
-  };
-}
-
-function buildManualPayload({
-  altitude,
-  debrisCount,
-  allowInclination,
-  mode,
-  lookahead,
-  dt,
-  debrisNames,
-}) {
-  const r = EARTH_RADIUS + Number(altitude);
-  const sat_pos = { x: r, y: 0, z: 0 };
-  const sat_vel = { x: 0, y: SATELLITE_SPEED, z: 0 };
-
-  const debris_states = Array.from({ length: Number(debrisCount) }, (_, i) => {
-    const sampled = sampleDebrisOrbit(
-      r,
-      SATELLITE_SPEED,
-      SPREAD,
-      REL_VEL_SPREAD,
-      allowInclination,
-    );
-
-    return {
-      name: debrisNames[i]?.trim() || `Debris-${i + 1}`,
-      pos: sampled.pos,
-      vel: sampled.vel,
-    };
-  });
-
-  return {
-    mode,
-    lookahead: Number(lookahead),
-    dt: Number(dt),
-    sat_pos,
-    sat_vel,
-    debris_states,
-    max_candidates: 10,
-  };
-}
-
-function buildRealTLEPayload({
-  mode,
-  lookahead,
-  dt,
-  satelliteNoradId,
-  debrisSource,
-  debrisFile,
-  debrisIdsText,
-}) {
-  return {
-    mode,
-    lookahead: Number(lookahead),
-    dt: Number(dt),
-    satellite_norad_id: Number(satelliteNoradId),
-    max_candidates: 10,
-    debris_source: debrisSource || "backend",
-    debris_file: debrisFile || "debris_ids.txt",
-    debris_ids_text: debrisSource === "upload" ? debrisIdsText || "" : null,
-  };
-}
-
-function formatNumber(value, digits = 2) {
-  if (value === null || value === undefined || Number.isNaN(Number(value)))
-    return "—";
-  return Number(value).toLocaleString(undefined, {
-    maximumFractionDigits: digits,
-  });
-}
-
-function statusFromResponse(data) {
-  const summary = data?.summary;
-  const results = data?.results || [];
-  const risky = results.filter((r) => r?.is_high_risk);
-
-  const escalate = Boolean(summary?.escalate || risky.length > 0);
-
-  if (escalate) {
-    return {
-      label: "Potentially Dangerous",
-      tone: "danger",
-      icon: ShieldAlert,
-      description:
-        "Conjunction risk detected. Review miss distance, shortlist, and confirmation outputs carefully.",
-    };
-  }
-
-  return {
-    label: "Looks Safe",
-    tone: "safe",
-    icon: CheckCircle2,
-    description: "No major high-risk conjunction was flagged in this run.",
-  };
-}
-
-function downloadJson(data, fileName = "space-debris-result.json") {
-  const blob = new Blob([JSON.stringify(data, null, 2)], {
-    type: "application/json",
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function scrollToSection(id) {
-  const el = document.getElementById(id);
-  if (el) {
-    el.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-}
-
-function SectionTitle({ icon: Icon, title, subtitle }) {
-  return (
-    <div className="space-section-title">
-      <div className="space-section-title-icon">
-        <Icon className="h-4 w-4" />
-      </div>
-      <div>
-        <h3>{title}</h3>
-        {subtitle ? <p>{subtitle}</p> : null}
-      </div>
-    </div>
+      setSpaceLoading(true);
+      api
+        .getSpaceOverview(false, base)
+        .then((res) => setSpaceOverview(res))
+        .catch(() => {})
+        .finally(() => setSpaceLoading(false));
+    },
+    [],
   );
-}
 
-function SegmentedControl({
-  label,
-  value,
-  onChange,
-  options,
-  gridClass = "sm:grid-cols-2",
-}) {
-  return (
-    <div className="grid gap-2">
-      <Label>{label}</Label>
-      <div className={cn("grid grid-cols-1 gap-2", gridClass)}>
-        {options.map((option) => {
-          const Icon = option.icon;
-          const active = value === option.value;
+  useEffect(() => {
+    checkHealthAndBootstrap(apiBase);
+  }, [apiBase, checkHealthAndBootstrap]);
 
-          return (
-            <button
-              key={option.value}
-              type="button"
-              className={cn("space-segment-btn", active && "active")}
-              onClick={() => onChange(option.value)}
-            >
-              {Icon ? <Icon className="h-4 w-4" /> : null}
-              <span>{option.label}</span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function MetricCard({ label, value, hint, icon: Icon }) {
-  return (
-    <motion.div
-      whileHover={{ y: -4, scale: 1.01 }}
-      transition={{ type: "spring", stiffness: 260, damping: 18 }}
-      className="space-metric-card"
-    >
-      <div className="space-metric-card-top">
-        <span>{label}</span>
-        {Icon ? <Icon className="h-4 w-4" /> : null}
-      </div>
-      <div className="space-metric-value">{value}</div>
-      {hint ? <div className="space-metric-hint">{hint}</div> : null}
-    </motion.div>
-  );
-}
-
-function JsonPanel({ title, data, onCopy }) {
-  return (
-    <div className="space-json-panel">
-      <div className="space-json-header">
-        <div className="space-json-title">
-          <FileJson className="h-4 w-4" />
-          <span>{title}</span>
-        </div>
-        <Button variant="outline" className="rounded-2xl" onClick={onCopy}>
-          <Copy className="mr-2 h-4 w-4" />
-          Copy
-        </Button>
-      </div>
-      <div className="space-code-block">
-        <pre>{JSON.stringify(data, null, 2)}</pre>
-      </div>
-    </div>
-  );
-}
-
-function ToastViewport({ toasts }) {
-  return (
-    <div className="space-toast-viewport">
-      <AnimatePresence>
-        {toasts.map((toast) => (
-          <motion.div
-            key={toast.id}
-            initial={{ opacity: 0, x: 40, y: -8 }}
-            animate={{ opacity: 1, x: 0, y: 0 }}
-            exit={{ opacity: 0, x: 30, scale: 0.95 }}
-            transition={{ duration: 0.2 }}
-            className={cn("space-toast", `space-toast-${toast.type}`)}
-          >
-            <div className="space-toast-title">{toast.title}</div>
-            {toast.description ? (
-              <div className="space-toast-description">{toast.description}</div>
-            ) : null}
-          </motion.div>
-        ))}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-function OrbitVisualization({ lastPayload, inputMode, topRows }) {
-  const points = useMemo(() => {
-    if (inputMode === "manual" && lastPayload?.debris_states?.length) {
-      const states = lastPayload.debris_states;
-      const maxAbs = Math.max(
-        1,
-        ...states.flatMap((d) => [
-          Math.abs(d?.pos?.x || 0),
-          Math.abs(d?.pos?.y || 0),
-          Math.abs(d?.pos?.z || 0),
-        ]),
-      );
-
-      return states.map((d, i) => {
-        const x = d?.pos?.x || 0;
-        const y = d?.pos?.y || 0;
-        return {
-          id: d?.name || `Debris-${i + 1}`,
-          x: 200 + (x / maxAbs) * 90,
-          y: 130 + (y / maxAbs) * 90,
-          high: false,
-        };
-      });
+  const handleRunLiveScan = async (options) => {
+    setScanLoading(true);
+    setScanError("");
+    try {
+      const res = await api.runLiveScan(options, apiBase);
+      setScanData(res);
+      setBackendOnline(true);
+      // Sync space weather from live scan if returned
+      if (res?.space_weather) {
+        setSpaceOverview((prev) =>
+          prev ? { ...prev, weather: res.space_weather } : prev,
+        );
+      }
+    } catch (err) {
+      setScanError(err.message || "Live scan failed. Ensure FastAPI backend is running.");
+    } finally {
+      setScanLoading(false);
     }
+  };
 
-    const rows = topRows?.length
-      ? topRows
-      : Array.from({ length: 6 }, (_, i) => ({ i }));
+  const handleRefreshSpaceOverview = async (forceRefresh = true) => {
+    setSpaceLoading(true);
+    try {
+      const res = await api.getSpaceOverview(forceRefresh, apiBase);
+      setSpaceOverview(res);
+      setBackendOnline(true);
+    } catch {
+      // keep existing data on transient error
+    } finally {
+      setSpaceLoading(false);
+    }
+  };
 
-    return rows.map((row, i) => {
-      const angle = (i / Math.max(rows.length, 1)) * Math.PI * 2 - Math.PI / 2;
-      const radius = 86 + (i % 2) * 12;
-      return {
-        id: row?.debris_id || `Debris-${i + 1}`,
-        x: 200 + Math.cos(angle) * radius,
-        y: 130 + Math.sin(angle) * radius,
-        high: Boolean(row?.is_high_risk),
-      };
-    });
-  }, [inputMode, lastPayload, topRows]);
+  const handleSaveApiBase = (e) => {
+    e.preventDefault();
+    const cleaned = apiInput.trim().replace(/\/+$/, "");
+    setApiBase(cleaned);
+    setApiBaseState(cleaned || getApiBase());
+    setShowApiConfig(false);
+  };
 
-  return (
-    <div className="space-orbit-panel">
-      <div className="space-orbit-legend">
-        <div>
-          <span className="earth-dot" /> Earth
-        </div>
-        <div>
-          <span className="sat-dot" /> Satellite
-        </div>
-        <div>
-          <span className="debris-dot" /> Debris
-        </div>
-        <div>
-          <span className="danger-dot" /> High Risk
-        </div>
-      </div>
+  const handleSelectView = (viewId) => {
+    setActiveView(viewId);
+    drawerRef.current?.close();
+  };
 
-      <svg
-        viewBox="0 0 400 260"
-        className="space-orbit-svg"
-        role="img"
-        aria-label="Orbit visualization"
-      >
-        <defs>
-          <radialGradient id="earthGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#38bdf8" stopOpacity="1" />
-            <stop offset="100%" stopColor="#0f172a" stopOpacity="1" />
-          </radialGradient>
-          <linearGradient id="orbitRing" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#8b5cf6" />
-            <stop offset="100%" stopColor="#06b6d4" />
-          </linearGradient>
-        </defs>
+  const handleInspectInWorkbench = (prefill) => {
+    setWorkbenchPrefill(prefill);
+    setActiveView("workbench");
+  };
 
-        <circle cx="200" cy="130" r="102" className="orbit-faint orbit-faint-animate" />
-        <circle cx="200" cy="130" r="88" className="orbit-ring orbit-ring-animate" />
-        <circle cx="200" cy="130" r="42" fill="url(#earthGlow)" />
-        <circle cx="288" cy="130" r="6" className="satellite-node satellite-pulse" />
+  const weatherBadge = spaceOverview?.weather;
+  const voyager1 = spaceOverview?.missions?.missions?.find((m) => m.id === "voyager-1");
 
-        {points.map((p, idx) => (
-          <g key={`${p.id}-${idx}`}>
-            <circle
-              cx={p.x}
-              cy={p.y}
-              r={p.high ? 6 : 4.5}
-              className={p.high ? "debris-node-high debris-pulse-high" : "debris-node debris-pulse"}
-            />
-            <line
-              x1="288"
-              y1="130"
-              x2={p.x}
-              y2={p.y}
-              className="orbit-connection"
-            />
-          </g>
-        ))}
-      </svg>
-
-      <p className="space-orbit-caption">
-        Manual mode me real sampled payload positions use ho rahe hain. Real TLE
-        mode me visual ring-based preview dikh raha hai.
-      </p>
-    </div>
-  );
-}
-
-function SidebarContent({ status, response, onNavigate }) {
-  const navItems = [
-    { id: "overview", label: "Overview", icon: LayoutDashboard },
-    { id: "configure", label: "Configure", icon: Settings2 },
-    { id: "results", label: "Results", icon: ShieldAlert },
-    { id: "visuals", label: "Visuals", icon: BarChart3 },
-    { id: "payload", label: "Payload", icon: FileJson },
-  ];
-
-  return (
-    <div className="space-sidebar-inner">
-      <div className="space-brand">
-        <div className="space-brand-icon">
-          <Rocket className="h-5 w-5" />
-        </div>
-        <div>
-          <h2>Orbital Ops</h2>
-          <p>Collision Dashboard</p>
-        </div>
-      </div>
-
-      <div className="space-sidebar-group">
-        <div className="space-sidebar-label">Navigation</div>
-        <div className="space-nav-list">
-          {navItems.map((item) => {
+  const navContent = (
+    <div className="flex h-full flex-col justify-between gap-6">
+      <div className="space-y-6">
+        {/* Primary Navigation (<nav> with aria-current="page", per modern-web-guidance) */}
+        <nav aria-label="Space Lab sections" className="space-y-1">
+          <div className="px-2.5 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+            Workspace
+          </div>
+          {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
+            const active = activeView === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                className="space-nav-btn"
-                onClick={() => onNavigate(item.id)}
+                aria-current={active ? "page" : undefined}
+                onClick={() => handleSelectView(item.id)}
+                className={`relative flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition ${
+                  active
+                    ? "text-zinc-50"
+                    : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                }`}
               >
-                <Icon className="h-4 w-4" />
-                <span>{item.label}</span>
+                {active && (
+                  <motion.span
+                    layoutId="active-nav-pill"
+                    transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                    className="absolute inset-0 rounded-lg border border-white/10 bg-zinc-900"
+                  />
+                )}
+                <Icon className="relative z-10 h-4 w-4 shrink-0" />
+                <div className="relative z-10 min-w-0">
+                  <div className="text-sm font-medium leading-tight">{item.label}</div>
+                  <div className="truncate text-[11px] text-zinc-500">{item.desc}</div>
+                </div>
               </button>
             );
           })}
+        </nav>
+
+        {/* Live Telemetry Snapshot in Sidebar */}
+        <div className="space-y-2.5 rounded-xl border border-white/8 bg-[#111114] p-3.5">
+          <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+            <span>Live Telemetry</span>
+            <Activity className="h-3.5 w-3.5 text-zinc-500" />
+          </div>
+
+          <div className="space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-400">API Engine</span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    backendOnline === true
+                      ? "bg-emerald-400"
+                      : backendOnline === false
+                        ? "bg-rose-400"
+                        : "bg-zinc-500"
+                  }`}
+                />
+                {backendOnline === true ? "Online" : backendOnline === false ? "Offline" : "Checking"}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-400">NOAA Kp / Drag</span>
+              <span className="font-mono text-[11px] text-zinc-200 tabular-nums">
+                {weatherBadge
+                  ? `Kp ${weatherBadge.kp_index} · ${Number(weatherBadge.leo_drag_model?.drag_density_scale || 1).toFixed(2)}×`
+                  : "—"}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-400">Voyager 1</span>
+              <span className="font-mono text-[11px] text-sky-300 tabular-nums">
+                {voyager1 ? `${voyager1.telemetry.earth_distance_au.toFixed(2)} AU` : "—"}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="space-sidebar-group">
-        <div className="space-sidebar-label">Run Health</div>
-        <div className="space-mini-status-card">
-          {status ? (
-            <>
-              <div className={cn("space-status-chip", status.tone)}>
-                <status.icon className="h-4 w-4" />
-                <span>{status.label}</span>
-              </div>
-              <p>{status.description}</p>
-            </>
-          ) : (
-            <>
-              <div className="space-status-chip neutral">
-                <Bell className="h-4 w-4" />
-                <span>Awaiting Run</span>
-              </div>
-              <p>Simulation start hote hi yaha quick summary show hogi.</p>
-            </>
-          )}
-        </div>
-      </div>
+      {/* Footer Endpoint Toggle */}
+      <div className="border-t border-white/8 pt-3">
+        <button
+          type="button"
+          onClick={() => setShowApiConfig((v) => !v)}
+          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs text-zinc-400 transition hover:bg-white/[0.04] hover:text-zinc-200"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Settings className="h-3.5 w-3.5" />
+            API Endpoint
+          </span>
+          <span className="max-w-[120px] truncate font-mono text-[10px] text-zinc-500">
+            {apiBase.replace(/^https?:\/\//, "")}
+          </span>
+        </button>
 
-      <div className="space-sidebar-group">
-        <div className="space-sidebar-label">Snapshot</div>
-        <div className="space-mini-metrics">
-          <div>
-            <span>Min Distance</span>
-            <strong>
-              {formatNumber(response?.summary?.min_miss_distance)} m
-            </strong>
-          </div>
-          <div>
-            <span>High Risk</span>
-            <strong>
-              {formatNumber(response?.summary?.high_risk_count, 0)}
-            </strong>
-          </div>
-          <div>
-            <span>Max Prob.</span>
-            <strong>
-              {formatNumber(response?.summary?.max_probability, 8)}
-            </strong>
-          </div>
-        </div>
+        {showApiConfig && (
+          <form onSubmit={handleSaveApiBase} className="mt-2 space-y-2 px-1">
+            <input
+              type="url"
+              value={apiInput}
+              onChange={(e) => setApiInput(e.target.value)}
+              placeholder="http://127.0.0.1:8000"
+              className="h-8 w-full rounded-md border border-white/10 bg-zinc-950 px-2.5 font-mono text-[11px] text-zinc-100 focus:border-sky-400/60 focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="h-7 w-full rounded-md bg-zinc-200 text-xs font-medium text-zinc-950 transition hover:bg-white"
+            >
+              Save &amp; Reconnect
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );
-}
-
-export default function SpaceDebrisFrontend() {
-  // const [apiBase, setApiBase] = useState("http://127.0.0.1:8000");
-  const [apiBase, setApiBase] = useState(
-  import.meta.env.VITE_API_BASE || "http://127.0.0.1:8000"
-);
-  const [mode, setMode] = useState("auto");
-  const [inputMode, setInputMode] = useState("real-tle");
-
-  const [altitude, setAltitude] = useState(DEFAULT_ALTITUDE);
-  const [debrisCount, setDebrisCount] = useState(3);
-  const [allowInclination, setAllowInclination] = useState(false);
-  const [lookahead, setLookahead] = useState(900);
-  const [dt, setDt] = useState(2);
-  const [debrisNames, setDebrisNames] = useState([
-    "Debris-1",
-    "Debris-2",
-    "Debris-3",
-  ]);
-
-  const [satelliteNoradId, setSatelliteNoradId] = useState("25544");
-  const [debrisFile, setDebrisFile] = useState("debris_ids.txt");
-  const [debrisSource, setDebrisSource] = useState("backend");
-  const [debrisIdsText, setDebrisIdsText] = useState("");
-  const [uploadedFileName, setUploadedFileName] = useState("");
-
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [response, setResponse] = useState(null);
-  const [lastPayload, setLastPayload] = useState(null);
-
-  const [theme, setTheme] = useState("dark");
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [toasts, setToasts] = useState([]);
-
-  useEffect(() => {
-    const stored = localStorage.getItem("space-ui-theme");
-    if (stored === "light" || stored === "dark") {
-      setTheme(stored);
-    } else {
-      const prefersDark = window.matchMedia(
-        "(prefers-color-scheme: dark)",
-      ).matches;
-      setTheme(prefersDark ? "dark" : "light");
-    }
-  }, []);
-
-  useEffect(() => {
-    localStorage.setItem("space-ui-theme", theme);
-  }, [theme]);
-
-  function pushToast(title, description = "", type = "info") {
-    const id = `${Date.now()}-${Math.random()}`;
-    setToasts((prev) => [...prev, { id, title, description, type }]);
-
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
-  }
-
-  const status = useMemo(
-    () => (response ? statusFromResponse(response) : null),
-    [response],
-  );
-
-  const topRows = useMemo(() => {
-    const rows = [...(response?.results || [])];
-    rows.sort((a, b) => {
-      const am = a?.miss_distance ?? a?.distance ?? Number.POSITIVE_INFINITY;
-      const bm = b?.miss_distance ?? b?.distance ?? Number.POSITIVE_INFINITY;
-      return am - bm;
-    });
-
-    const seen = new Set();
-    return rows
-      .filter((r, index) => {
-        const id = r?.debris_id || `unknown-${index}`;
-        if (seen.has(id)) return false;
-        seen.add(id);
-        return true;
-      })
-      .slice(0, 8);
-  }, [response]);
-
-  const chartRows = useMemo(() => {
-    return topRows.map((row, idx) => ({
-      name: truncateId(row.debris_id || `Debris-${idx + 1}`, 10),
-      missDistance: Number(row.miss_distance ?? row.distance ?? 0),
-      relativeVelocity: Number(row.relative_velocity ?? 0),
-      probabilityScaled: Number(row.probability ?? 0) * 1000000,
-      probabilityRaw: Number(row.probability ?? 0),
-      risk: row.is_high_risk ? "High" : "Low",
-    }));
-  }, [topRows]);
-
-  const riskPieData = useMemo(() => {
-    const high = topRows.filter((r) => r.is_high_risk).length;
-    const low = Math.max(topRows.length - high, 0);
-
-    return [
-      { name: "High", value: high },
-      { name: "Low", value: low },
-    ];
-  }, [topRows]);
-
-  function syncDebrisNames(count) {
-    const n = Number(count);
-    setDebrisNames((prev) =>
-      Array.from({ length: n }, (_, i) => prev[i] || `Debris-${i + 1}`),
-    );
-  }
-
-  function handleNoradFileUpload(file) {
-    if (!file) return;
-
-    const isTxt =
-      file.type === "text/plain" || file.name.toLowerCase().endsWith(".txt");
-
-    if (!isTxt) {
-      setUploadedFileName("");
-      setError("Please upload a .txt file containing one NORAD ID per line.");
-      pushToast(
-        "Invalid file",
-        "Only .txt files are allowed for NORAD IDs.",
-        "error",
-      );
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target?.result || "";
-      setDebrisIdsText(String(text));
-      setUploadedFileName(file.name);
-      setError("");
-      pushToast(
-        "File loaded",
-        `${file.name} imported successfully.`,
-        "success",
-      );
-    };
-    reader.onerror = () => {
-      setError("Failed to read uploaded file.");
-      pushToast("Read failed", "Could not read uploaded file.", "error");
-    };
-    reader.readAsText(file);
-  }
-
-  async function copyJsonBlock(label, data) {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(data, null, 2));
-      pushToast("Copied", `${label} copied to clipboard.`, "success");
-    } catch {
-      pushToast("Copy failed", "Clipboard action was not successful.", "error");
-    }
-  }
-
-  async function handleRun() {
-    try {
-      setLoading(true);
-      setError("");
-
-      if (!apiBase.trim()) {
-        throw new Error("Please enter a valid API base URL.");
-      }
-
-      if (Number(lookahead) <= 0 || Number.isNaN(Number(lookahead))) {
-        throw new Error("Lookahead must be greater than 0.");
-      }
-
-      if (Number(dt) <= 0 || Number.isNaN(Number(dt))) {
-        throw new Error("Time Step dt must be greater than 0.");
-      }
-
-      if (inputMode === "real-tle") {
-        if (!satelliteNoradId || Number.isNaN(Number(satelliteNoradId))) {
-          throw new Error("Please enter a valid Satellite NORAD ID.");
-        }
-
-        if (debrisSource === "upload" && !debrisIdsText.trim()) {
-          throw new Error("Please upload or paste NORAD IDs.");
-        }
-      } else {
-        if (Number.isNaN(Number(altitude))) {
-          throw new Error("Please enter a valid altitude.");
-        }
-
-        if (Number(debrisCount) < 1 || Number.isNaN(Number(debrisCount))) {
-          throw new Error("Debris count must be at least 1.");
-        }
-      }
-
-      const base = apiBase.replace(/\/$/, "");
-      let endpoint = "/runs";
-      let payload = null;
-
-      if (inputMode === "real-tle") {
-        endpoint = "/simulate/real-tle";
-        payload = buildRealTLEPayload({
-          mode,
-          lookahead,
-          dt,
-          satelliteNoradId,
-          debrisSource,
-          debrisFile,
-          debrisIdsText,
-        });
-      } else {
-        endpoint = "/simulate/";
-        payload = buildManualPayload({
-          altitude,
-          debrisCount,
-          allowInclination,
-          mode,
-          lookahead,
-          dt,
-          debrisNames,
-        });
-      }
-
-      setLastPayload(payload);
-
-      const res = await fetch(`${base}${endpoint}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(
-          typeof data?.detail === "string"
-            ? data.detail
-            : JSON.stringify(data?.detail || "Simulation failed"),
-        );
-      }
-
-      setResponse(data);
-      pushToast(
-        "Simulation complete",
-        "Backend response received successfully.",
-        "success",
-      );
-      scrollToSection("results");
-    } catch (err) {
-      const message =
-        err?.message || "Something went wrong while running simulation.";
-      setError(message);
-      setResponse(null);
-      pushToast("Request failed", message, "error");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function clearResults() {
-    setResponse(null);
-    setError("");
-    pushToast("Cleared", "Current response and errors were cleared.", "info");
-  }
 
   return (
-    <div className={cn("space-dashboard", theme)}>
-      <div className="space-bg-orb orb-1" />
-      <div className="space-bg-orb orb-2" />
-      <div className="space-bg-orb orb-3" />
-      <div className="space-grid-overlay" />
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen bg-[#09090b] text-zinc-100">
+        {/* Native <dialog> swipe-snap Mobile Navigation Drawer */}
+        <MobileNavDrawer
+          ref={drawerRef}
+          id="mobile-nav-drawer"
+          onOpenChange={setDrawerOpen}
+          title="SpaceDeb Lab"
+        >
+          {navContent}
+        </MobileNavDrawer>
 
-      <ToastViewport toasts={toasts} />
+        <div className="mx-auto flex min-h-screen max-w-[1600px]">
+          {/* Desktop Persistent Sidebar */}
+          <aside className="hidden w-64 shrink-0 border-r border-white/8 bg-[#0b0b0e] lg:flex lg:flex-col">
+            <div className="flex h-14 items-center gap-2.5 border-b border-white/8 px-5">
+              <div className="flex h-7 w-7 items-center justify-center rounded-md border border-white/12 bg-zinc-900 text-sky-400">
+                <Orbit className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold tracking-tight text-zinc-50">
+                  SpaceDeb Lab
+                </div>
+                <div className="text-[10px] text-zinc-500">Orbital Mechanics &amp; Space</div>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3.5">{navContent}</div>
+          </aside>
 
-      <AnimatePresence>
-        {mobileSidebarOpen && (
-          <>
-            <motion.div
-              className="space-mobile-overlay"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setMobileSidebarOpen(false)}
-            />
-            <motion.aside
-              className="space-sidebar-mobile"
-              initial={{ x: -320 }}
-              animate={{ x: 0 }}
-              exit={{ x: -320 }}
-              transition={{ type: "spring", stiffness: 260, damping: 24 }}
-            >
-              <div className="space-mobile-sidebar-top">
-                <Button
-                  variant="outline"
-                  className="rounded-2xl"
-                  onClick={() => setMobileSidebarOpen(false)}
+          {/* Main Column */}
+          <div className="flex min-w-0 flex-1 flex-col">
+            {/* Top Utility Header */}
+            <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-white/8 bg-[#09090b]/85 px-4 backdrop-blur-md sm:px-6">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => drawerRef.current?.open()}
+                  aria-label="Open navigation menu"
+                  aria-expanded={drawerOpen}
+                  aria-controls="mobile-nav-drawer"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-white/10 bg-zinc-900 text-zinc-300 transition hover:bg-zinc-800 lg:hidden"
                 >
-                  <X className="h-4 w-4" />
-                </Button>
-              </div>
+                  <Menu className="h-4 w-4" />
+                </button>
 
-              <SidebarContent
-                status={status}
-                response={response}
-                onNavigate={(id) => {
-                  scrollToSection(id);
-                  setMobileSidebarOpen(false);
-                }}
-              />
-            </motion.aside>
-          </>
-        )}
-      </AnimatePresence>
-
-      <div className="space-layout">
-        <aside className="space-sidebar desktop-only">
-          <SidebarContent
-            status={status}
-            response={response}
-            onNavigate={(id) => scrollToSection(id)}
-          />
-        </aside>
-
-        <div className="space-main">
-          <motion.header
-            initial={{ opacity: 0, y: -12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35 }}
-            className="space-topbar"
-          >
-            <div className="space-topbar-left">
-              <Button
-                variant="outline"
-                className="rounded-2xl mobile-only space-header-btn"
-                onClick={() => setMobileSidebarOpen(true)}
-              >
-                <Menu className="h-4 w-4" />
-              </Button>
-
-              <div className="space-title-wrap">
-                <h1>Space Debris Collision Engine</h1>
-                <p>Responsive risk dashboard with charts, orbit preview, and live simulation controls</p>
-              </div>
-            </div>
-
-            <div className="space-topbar-actions">
-              <div className="space-inline-status">
-                {status ? (
-                  <div className={cn("space-status-chip", status.tone)}>
-                    <status.icon className="h-4 w-4" />
-                    <span>{status.label}</span>
-                  </div>
-                ) : (
-                  <div className="space-status-chip neutral">
-                    <Radar className="h-4 w-4" />
-                    <span>Idle</span>
-                  </div>
-                )}
-              </div>
-
-              <Button
-                variant="outline"
-                className="rounded-2xl space-header-btn"
-                onClick={() =>
-                  setTheme((prev) => (prev === "dark" ? "light" : "dark"))
-                }
-              >
-                {theme === "dark" ? (
-                  <>
-                    <Sun className="mr-2 h-4 w-4" />
-                    Light
-                  </>
-                ) : (
-                  <>
-                    <Moon className="mr-2 h-4 w-4" />
-                    Dark
-                  </>
-                )}
-              </Button>
-
-              <Button
-                className="space-primary-btn space-run-btn"
-                onClick={handleRun}
-                disabled={loading}
-              >
-                {loading ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Rocket className="mr-2 h-4 w-4" />
-                )}
-                {loading ? "Running..." : "Run"}
-              </Button>
-            </div>
-          </motion.header>
-
-          <main className="space-content">
-            <motion.section id="overview" className="space-section" {...sectionMotion}>
-              <div className="space-hero-card">
-                <div className="space-hero-stars">
-                  <span />
-                  <span />
-                  <span />
-                  <span />
-                </div>
-
-                <div className="space-hero-content">
-                  <div className="space-hero-copy">
-                    <Badge className="space-badge-gradient">
-                      Orbital Risk Intelligence
-                    </Badge>
-                    <h2>Space Debris Collision Engine Interface</h2>
-
-                    <p>
-                      This frontend connects to a locally hosted backend running
-                      on my personal machine.
-                    </p>
-
-                    <p>
-                      Due to the heavy computational workload, live backend
-                      access is available daily from
-                      <strong> 11:00 AM – 1:00 PM (IST)</strong> via ngrok.
-                      Outside this window, the API may be offline.
-                    </p>
-
-                    <div className="space-hero-pill-row">
-                      <span>Responsive</span>
-                      <span>Dark Mode</span>
-                      <span>Charts</span>
-                      <span>Orbit Preview</span>
-                      <span>Toasts</span>
-                    </div>
-                  </div>
-
-                  <div className="space-hero-stats-grid">
-                    <MetricCard
-                      label="Input Mode"
-                      value={inputMode === "real-tle" ? "Real TLE" : "Manual"}
-                      icon={Satellite}
-                    />
-                    <MetricCard
-                      label="Run Mode"
-                      value={String(mode).toUpperCase()}
-                      icon={Activity}
-                    />
-                    <MetricCard
-                      label="Lookahead"
-                      value={`${lookahead}s`}
-                      icon={Radar}
-                    />
-                    <MetricCard
-                      label="Time Step"
-                      value={`${dt}s`}
-                      icon={Orbit}
-                    />
-                  </div>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="truncate text-sm font-medium text-zinc-100">
+                    {NAV_ITEMS.find((n) => n.id === activeView)?.label}
+                  </span>
+                  <span className="hidden text-zinc-600 sm:inline">/</span>
+                  <span className="hidden truncate text-xs text-zinc-500 sm:inline">
+                    {NAV_ITEMS.find((n) => n.id === activeView)?.desc}
+                  </span>
                 </div>
               </div>
-            </motion.section>
 
-            <motion.section id="configure" className="space-section" {...sectionMotion}>
-              <Card className="space-surface">
-                <CardHeader>
-                  <CardTitle>Configure Simulation</CardTitle>
-                  <CardDescription>
-                    Set backend endpoint, choose mode, and prepare either manual
-                    or real TLE input.
-                  </CardDescription>
-                </CardHeader>
+              <div className="flex items-center gap-2">
+                {backendOnline === false && (
+                  <span className="hidden rounded-md border border-rose-500/25 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-300 sm:inline-flex">
+                    Backend Offline ({apiBase})
+                  </span>
+                )}
 
-                <CardContent className="space-card-stack">
-                  <div className="space-config-grid">
-                    <div className="space-config-block">
-                      <SectionTitle
-                        icon={Rocket}
-                        title="Connection & Core Settings"
-                        subtitle="Basic request setup before running the backend."
-                      />
+                <button
+                  type="button"
+                  onClick={() => handleRefreshSpaceOverview(true)}
+                  disabled={spaceLoading}
+                  aria-label="Refresh Space Lab feeds"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/10 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-white disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${spaceLoading ? "animate-spin" : ""}`} />
+                  <span className="hidden sm:inline">Sync Feeds</span>
+                </button>
 
-                      <div className="grid gap-2">
-                        <Label>API Base URL</Label>
-                        <Input
-                          value={apiBase}
-                          onChange={(e) => setApiBase(e.target.value)}
-                          placeholder="http://127.0.0.1:8000"
-                          className="space-input"
-                        />
-                      </div>
+                {activeView !== "live-scan" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveView("live-scan");
+                      handleRunLiveScan({ force_refresh: true });
+                    }}
+                    disabled={scanLoading}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-zinc-50 px-3 text-xs font-medium text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-60"
+                  >
+                    <Satellite className="h-3.5 w-3.5" />
+                    Quick Live Scan
+                  </button>
+                )}
+              </div>
+            </header>
 
-                      <SegmentedControl
-                        label="Input Mode"
-                        value={inputMode}
-                        onChange={setInputMode}
-                        options={INPUT_MODE_OPTIONS}
-                      />
-
-                      <SegmentedControl
-                        label="Run Mode"
-                        value={mode}
-                        onChange={setMode}
-                        options={RUN_MODE_OPTIONS}
-                      />
-
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="grid gap-2">
-                          <Label>Lookahead (seconds)</Label>
-                          <Input
-                            type="number"
-                            value={lookahead}
-                            onChange={(e) => setLookahead(e.target.value)}
-                            className="space-input"
-                          />
-                        </div>
-
-                        <div className="grid gap-2">
-                          <Label>Time Step dt</Label>
-                          <Input
-                            type="number"
-                            value={dt}
-                            onChange={(e) => setDt(e.target.value)}
-                            className="space-input"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="space-config-block">
-                      {inputMode === "real-tle" ? (
-                        <>
-                          <SectionTitle
-                            icon={Satellite}
-                            title="Real TLE / NORAD Inputs"
-                            subtitle="Use live IDs, backend debris file, or upload your own list."
-                          />
-
-                          <div className="grid gap-2">
-                            <Label>Satellite NORAD ID</Label>
-                            <Input
-                              type="number"
-                              value={satelliteNoradId}
-                              onChange={(e) =>
-                                setSatelliteNoradId(e.target.value)
-                              }
-                              placeholder="25544"
-                              className="space-input"
-                            />
-                          </div>
-
-                          <SegmentedControl
-                            label="Debris Source"
-                            value={debrisSource}
-                            onChange={(value) => {
-                              setDebrisSource(value);
-                              setError("");
-                            }}
-                            options={DEBRIS_SOURCE_OPTIONS}
-                          />
-
-                          {debrisSource === "backend" ? (
-                            <div className="grid gap-2">
-                              <Label>Backend Debris File</Label>
-                              <Input
-                                value={debrisFile}
-                                onChange={(e) => setDebrisFile(e.target.value)}
-                                placeholder="debris_ids.txt"
-                                className="space-input"
-                              />
-                              <p className="space-help-text">
-                                Ye file tumhara backend server read karega.
-                              </p>
-                            </div>
-                          ) : (
-                            <div className="space-card-stack">
-                              <div className="grid gap-2">
-                                <Label>Upload NORAD ID TXT File</Label>
-                                <Input
-                                  type="file"
-                                  accept=".txt,text/plain"
-                                  className="space-input"
-                                  onChange={(e) =>
-                                    handleNoradFileUpload(e.target.files?.[0])
-                                  }
-                                />
-                                {uploadedFileName ? (
-                                  <div className="space-inline-note success">
-                                    Loaded file:{" "}
-                                    <strong>{uploadedFileName}</strong>
-                                  </div>
-                                ) : null}
-                                <p className="space-help-text">
-                                  One NORAD ID per line. Example: 59588, 24463,
-                                  58296...
-                                </p>
-                              </div>
-
-                              <div className="grid gap-2">
-                                <Label>Or Paste NORAD IDs</Label>
-                                <textarea
-                                  className="space-textarea"
-                                  value={debrisIdsText}
-                                  onChange={(e) =>
-                                    setDebrisIdsText(e.target.value)
-                                  }
-                                  placeholder={`59588
-24463
-58296
-63746
-63748`}
-                                />
-                                <p className="space-help-text">
-                                  Plain text only. One NORAD ID per line.
-                                </p>
-                              </div>
-                            </div>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          <SectionTitle
-                            icon={Sparkles}
-                            title="Manual Orbit Demo"
-                            subtitle="Generate synthetic debris states for quick frontend/backed testing."
-                          />
-
-                          <div className="grid gap-4 sm:grid-cols-2">
-                            <div className="grid gap-2">
-                              <Label>Altitude above Earth (m)</Label>
-                              <Input
-                                type="number"
-                                value={altitude}
-                                onChange={(e) => setAltitude(e.target.value)}
-                                className="space-input"
-                              />
-                            </div>
-
-                            <div className="grid gap-2">
-                              <Label>Number of Debris</Label>
-                              <Input
-                                type="number"
-                                min={1}
-                                max={500}
-                                value={debrisCount}
-                                onChange={(e) => {
-                                  setDebrisCount(e.target.value);
-                                  syncDebrisNames(e.target.value);
-                                }}
-                                className="space-input"
-                              />
-                            </div>
-                          </div>
-
-                          <div className="space-switch-card">
-                            <div>
-                              <Label className="text-sm">
-                                Allow random inclinations
-                              </Label>
-                              <p className="space-help-text">
-                                Debris thoda aur realistic 3D spread ke saath
-                                generate hoga.
-                              </p>
-                            </div>
-                            <Switch
-                              checked={allowInclination}
-                              onCheckedChange={setAllowInclination}
-                            />
-                          </div>
-
-                          <div className="space-card-stack">
-                            <div className="flex items-center justify-between gap-3 flex-wrap">
-                              <Label>Debris Names</Label>
-                              <Badge
-                                variant="secondary"
-                                className="rounded-full"
-                              >
-                                Optional
-                              </Badge>
-                            </div>
-
-                            <div className="grid gap-2">
-                              {Array.from(
-                                { length: Number(debrisCount) },
-                                (_, i) => (
-                                  <div key={i} className="flex gap-2 flex-wrap sm:flex-nowrap">
-                                    <Input
-                                      value={debrisNames[i] ?? ""}
-                                      onChange={(e) => {
-                                        const next = [...debrisNames];
-                                        next[i] = e.target.value;
-                                        setDebrisNames(next);
-                                      }}
-                                      placeholder={`Debris-${i + 1}`}
-                                      className="space-input"
-                                    />
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      className="rounded-2xl space-icon-btn"
-                                      onClick={() => {
-                                        const next = [...debrisNames];
-                                        next[i] = `Debris-${i + 1}`;
-                                        setDebrisNames(next);
-                                      }}
-                                    >
-                                      <Sparkles className="h-4 w-4" />
-                                    </Button>
-                                  </div>
-                                ),
-                              )}
-                            </div>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  <Separator />
-
-                  <div className="space-action-row">
-                    <Button
-                      className="space-primary-btn"
-                      onClick={handleRun}
-                      disabled={loading}
-                    >
-                      {loading ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <Rocket className="mr-2 h-4 w-4" />
-                      )}
-                      {loading ? "Running Simulation..." : "Run Simulation"}
-                    </Button>
-
-                    <Button
-                      variant="outline"
-                      className="rounded-2xl"
-                      onClick={clearResults}
-                    >
-                      <Trash2 className="mr-2 h-4 w-4" />
-                      Clear
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            </motion.section>
-
-            <motion.section id="results" className="space-section" {...sectionMotion}>
-              <Card className="space-surface">
-                <CardHeader>
-                  <CardTitle>Run Summary & Results</CardTitle>
-                  <CardDescription>
-                    Backend verdict, risk metrics, and animated result cards.
-                  </CardDescription>
-                </CardHeader>
-
-                <CardContent className="space-card-stack">
-                  {error ? (
-                    <div className="space-error-box">
-                      <div className="space-error-title">
-                        <AlertTriangle className="h-4 w-4" />
-                        <span>Request failed</span>
-                      </div>
-                      <p>{error}</p>
-                    </div>
-                  ) : !response ? (
-                    <div className="space-empty-box">
-                      Run a simulation to view danger verdict, metrics, debris
-                      shortlist, and downloadable JSON.
-                    </div>
-                  ) : (
-                    <>
-                      {status ? (
-                        <motion.div
-                          initial={{ opacity: 0, y: 12 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          className={cn("space-status-banner", status.tone)}
-                        >
-                          <div className="space-status-banner-icon">
-                            <status.icon className="h-5 w-5" />
-                          </div>
-                          <div>
-                            <h4>{status.label}</h4>
-                            <p>{status.description}</p>
-                          </div>
-                        </motion.div>
-                      ) : null}
-
-                      <div className="space-metric-grid">
-                        <MetricCard
-                          label="Min Miss Distance"
-                          value={`${formatNumber(response?.summary?.min_miss_distance)} m`}
-                          icon={Radar}
-                        />
-                        <MetricCard
-                          label="Max Probability"
-                          value={formatNumber(
-                            response?.summary?.max_probability,
-                            8,
-                          )}
-                          icon={ShieldAlert}
-                        />
-                        <MetricCard
-                          label="High Risk Count"
-                          value={formatNumber(
-                            response?.summary?.high_risk_count,
-                            0,
-                          )}
-                          icon={AlertTriangle}
-                        />
-                        <MetricCard
-                          label="Mode"
-                          value={String(
-                            response?.meta?.mode || "—",
-                          ).toUpperCase()}
-                          icon={Activity}
-                        />
-                      </div>
-
-                      {response?.real_tle_meta ? (
-                        <div className="space-meta-panel">
-                          <SectionTitle
-                            icon={Database}
-                            title="Real TLE Metadata"
-                            subtitle="Additional info returned by backend for TLE-based run."
-                          />
-
-                          <div className="space-mini-metadata-grid">
-                            <div>
-                              <span>Satellite NORAD</span>
-                              <strong>
-                                {response.real_tle_meta.satellite_norad_id}
-                              </strong>
-                            </div>
-                            <div>
-                              <span>Debris Source</span>
-                              <strong>
-                                {response.real_tle_meta.debris_source || "—"}
-                              </strong>
-                            </div>
-                            <div>
-                              <span>Loaded Debris</span>
-                              <strong>
-                                {formatNumber(
-                                  response.real_tle_meta.loaded_debris_count,
-                                  0,
-                                )}
-                              </strong>
-                            </div>
-                            <div>
-                              <span>Debris File</span>
-                              <strong>
-                                {response.real_tle_meta.debris_file || "—"}
-                              </strong>
-                            </div>
-                          </div>
-
-                          {!!response.real_tle_meta.skipped_debris?.length && (
-                            <div className="space-inline-note warn">
-                              Skipped debris:{" "}
-                              <strong>
-                                {response.real_tle_meta.skipped_debris.length}
-                              </strong>
-                            </div>
-                          )}
-                        </div>
-                      ) : null}
-
-                      <div className="space-action-row">
-                        <Button
-                          className="space-primary-btn"
-                          onClick={() => downloadJson(response)}
-                        >
-                          <Download className="mr-2 h-4 w-4" />
-                          Download Result JSON
-                        </Button>
-
-                        {lastPayload ? (
-                          <Button
-                            variant="outline"
-                            className="rounded-2xl"
-                            onClick={() =>
-                              downloadJson(
-                                lastPayload,
-                                "space-debris-request.json",
-                              )
-                            }
-                          >
-                            <Download className="mr-2 h-4 w-4" />
-                            Download Request JSON
-                          </Button>
-                        ) : null}
-
-                        <Button
-                          variant="outline"
-                          className="rounded-2xl"
-                          onClick={() => copyJsonBlock("Result JSON", response)}
-                        >
-                          <Copy className="mr-2 h-4 w-4" />
-                          Copy Result
-                        </Button>
-                      </div>
-
-                      <div className="space-result-grid">
-                        {topRows.length === 0 ? (
-                          <div className="space-empty-box">
-                            No debris entries found in backend response.
-                          </div>
-                        ) : (
-                          topRows.map((row, idx) => (
-                            <motion.div
-                              key={`${row.debris_id || "unknown"}-${idx}`}
-                              initial={{ opacity: 0, y: 12 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              whileHover={{ y: -5, scale: 1.01 }}
-                              transition={{
-                                type: "spring",
-                                stiffness: 250,
-                                damping: 18,
-                              }}
-                              className={cn(
-                                "space-result-card",
-                                row.is_high_risk && "high-risk",
-                              )}
-                            >
-                              <div className="space-result-card-top">
-                                <div>
-                                  <p className="space-result-label">
-                                    Debris #{idx + 1}
-                                  </p>
-                                  <h4>{row.debris_id || "—"}</h4>
-                                </div>
-
-                                {row.is_high_risk ? (
-                                  <Badge className="rounded-full bg-red-600 hover:bg-red-600">
-                                    High
-                                  </Badge>
-                                ) : (
-                                  <Badge
-                                    variant="secondary"
-                                    className="rounded-full"
-                                  >
-                                    Low
-                                  </Badge>
-                                )}
-                              </div>
-
-                              <div className="space-result-stats">
-                                <div>
-                                  <span>Miss Distance</span>
-                                  <strong>
-                                    {formatNumber(
-                                      row.miss_distance ?? row.distance,
-                                    )}{" "}
-                                    m
-                                  </strong>
-                                </div>
-                                <div>
-                                  <span>Relative Velocity</span>
-                                  <strong>
-                                    {formatNumber(row.relative_velocity)} m/s
-                                  </strong>
-                                </div>
-                                <div>
-                                  <span>Probability</span>
-                                  <strong>
-                                    {formatNumber(row.probability, 8)}
-                                  </strong>
-                                </div>
-                              </div>
-                            </motion.div>
-                          ))
-                        )}
-                      </div>
-                    </>
+            {/* Animated View Container */}
+            <main className="mx-auto w-full max-w-[1360px] flex-1 p-4 sm:p-6">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeView}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  {activeView === "live-scan" && (
+                    <LiveScanView
+                      scanData={scanData}
+                      loading={scanLoading}
+                      error={scanError}
+                      catalogMeta={catalogMeta}
+                      onRunScan={handleRunLiveScan}
+                      onInspectInWorkbench={handleInspectInWorkbench}
+                    />
                   )}
-                </CardContent>
-              </Card>
-            </motion.section>
 
-            <motion.section id="visuals" className="space-section" {...sectionMotion}>
-              <Card className="space-surface">
-                <CardHeader>
-                  <CardTitle>Charts & Orbital Visualization</CardTitle>
-                  <CardDescription>
-                    Better human-readable overview of miss distance, velocity,
-                    risk split, and orbit preview.
-                  </CardDescription>
-                </CardHeader>
-
-                <CardContent className="space-visual-grid">
-                  <motion.div
-                    whileHover={{ y: -4 }}
-                    transition={{ duration: 0.2 }}
-                    className="space-chart-card"
-                  >
-                    <div className="space-chart-title">Miss Distance</div>
-                    {chartRows.length ? (
-                      <div className="space-chart-wrap">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={chartRows}>
-                            <CartesianGrid
-                              strokeDasharray="3 3"
-                              stroke="var(--chart-grid)"
-                            />
-                            <XAxis dataKey="name" stroke="var(--chart-axis)" />
-                            <YAxis stroke="var(--chart-axis)" />
-                            <Tooltip
-                              contentStyle={{
-                                background: "var(--tooltip-bg)",
-                                border: "1px solid var(--tooltip-border)",
-                                borderRadius: 16,
-                                color: "var(--text-primary)",
-                              }}
-                            />
-                            <Bar
-                              dataKey="missDistance"
-                              radius={[10, 10, 0, 0]}
-                              fill="#8b5cf6"
-                            />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    ) : (
-                      <div className="space-chart-empty">
-                        No chart data yet.
-                      </div>
-                    )}
-                  </motion.div>
-
-                  <motion.div
-                    whileHover={{ y: -4 }}
-                    transition={{ duration: 0.2 }}
-                    className="space-chart-card"
-                  >
-                    <div className="space-chart-title">Relative Velocity</div>
-                    {chartRows.length ? (
-                      <div className="space-chart-wrap">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <AreaChart data={chartRows}>
-                            <CartesianGrid
-                              strokeDasharray="3 3"
-                              stroke="var(--chart-grid)"
-                            />
-                            <XAxis dataKey="name" stroke="var(--chart-axis)" />
-                            <YAxis stroke="var(--chart-axis)" />
-                            <Tooltip
-                              contentStyle={{
-                                background: "var(--tooltip-bg)",
-                                border: "1px solid var(--tooltip-border)",
-                                borderRadius: 16,
-                                color: "var(--text-primary)",
-                              }}
-                            />
-                            <Area
-                              type="monotone"
-                              dataKey="relativeVelocity"
-                              stroke="#06b6d4"
-                              fill="#06b6d4"
-                              fillOpacity={0.22}
-                            />
-                          </AreaChart>
-                        </ResponsiveContainer>
-                      </div>
-                    ) : (
-                      <div className="space-chart-empty">
-                        No chart data yet.
-                      </div>
-                    )}
-                  </motion.div>
-
-                  <motion.div
-                    whileHover={{ y: -4 }}
-                    transition={{ duration: 0.2 }}
-                    className="space-chart-card"
-                  >
-                    <div className="space-chart-title">Risk Split</div>
-                    {topRows.length ? (
-                      <div className="space-chart-wrap">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <PieChart>
-                            <Pie
-                              data={riskPieData}
-                              cx="50%"
-                              cy="50%"
-                              outerRadius={80}
-                              dataKey="value"
-                              nameKey="name"
-                              label
-                            >
-                              <Cell fill="#ef4444" />
-                              <Cell fill="#10b981" />
-                            </Pie>
-                            <Tooltip
-                              contentStyle={{
-                                background: "var(--tooltip-bg)",
-                                border: "1px solid var(--tooltip-border)",
-                                borderRadius: 16,
-                                color: "var(--text-primary)",
-                              }}
-                            />
-                          </PieChart>
-                        </ResponsiveContainer>
-                      </div>
-                    ) : (
-                      <div className="space-chart-empty">
-                        No chart data yet.
-                      </div>
-                    )}
-                  </motion.div>
-
-                  <motion.div
-                    whileHover={{ y: -4 }}
-                    transition={{ duration: 0.2 }}
-                    className="space-chart-card orbit-card"
-                  >
-                    <div className="space-chart-title">
-                      Orbital Visualization Panel
-                    </div>
-                    <OrbitVisualization
-                      lastPayload={lastPayload}
-                      inputMode={inputMode}
-                      topRows={topRows}
+                  {activeView === "deep-space" && (
+                    <DeepSpaceView
+                      missionsData={spaceOverview?.missions}
+                      loading={spaceLoading}
+                      onRefresh={() => handleRefreshSpaceOverview(true)}
                     />
-                  </motion.div>
-                </CardContent>
-              </Card>
-            </motion.section>
+                  )}
 
-            <motion.section id="payload" className="space-section" {...sectionMotion}>
-              <Card className="space-surface">
-                <CardHeader>
-                  <CardTitle>Payload & Response Preview</CardTitle>
-                  <CardDescription>
-                    Exact request payload and raw response for debugging or
-                    backend inspection.
-                  </CardDescription>
-                </CardHeader>
+                  {activeView === "space-events" && (
+                    <SpaceEventsView
+                      weather={spaceOverview?.weather}
+                      eventsData={spaceOverview?.events}
+                      loading={spaceLoading}
+                      onRefresh={() => handleRefreshSpaceOverview(true)}
+                    />
+                  )}
 
-                <CardContent className="space-json-grid">
-                  <JsonPanel
-                    title="Request Payload"
-                    data={lastPayload}
-                    onCopy={() => copyJsonBlock("Request JSON", lastPayload)}
-                  />
-
-                  <JsonPanel
-                    title="Raw Response"
-                    data={response}
-                    onCopy={() => copyJsonBlock("Response JSON", response)}
-                  />
-                </CardContent>
-              </Card>
-            </motion.section>
-          </main>
+                  {activeView === "workbench" && (
+                    <WorkbenchView
+                      apiBase={apiBase}
+                      prefill={workbenchPrefill}
+                      scanData={scanData}
+                      spaceOverview={spaceOverview}
+                    />
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            </main>
+          </div>
         </div>
       </div>
-    </div>
+    </MotionConfig>
   );
 }
