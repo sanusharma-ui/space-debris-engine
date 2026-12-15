@@ -271,6 +271,7 @@ def _confirm_candidates_engine2(
     lookahead: float,
     dt: float,
     max_confirmations: int = 5,
+    drag_density_scale: float = 1.0,
 ) -> List[Dict[str, Any]]:
     adaptive_threshold = float(getattr(settings, "CONFIRM_ESCALATION_THRESHOLD", 5000.0))
     sat_ent = _as_entity(satellite)
@@ -291,7 +292,12 @@ def _confirm_candidates_engine2(
             confirm_duration = float(lookahead)
 
         confirm_dt = max(float(dt), min(10.0, confirm_duration / 180.0))
-        engine2 = Engine2(dt=confirm_dt, adaptive_threshold=adaptive_threshold, enable_drag=True)
+        engine2 = Engine2(
+            dt=confirm_dt,
+            adaptive_threshold=adaptive_threshold,
+            enable_drag=True,
+            drag_density_scale=drag_density_scale,
+        )
         res = engine2.run(sat_ent, deb_ent, duration=confirm_duration, use_engine1_escalation=False)
         res["debris_id"] = str(did)
         res["norad_id"] = getattr(d, "norad_id", None)
@@ -437,10 +443,19 @@ def run_live_scan(
       6. Packages live target telemetry + downsampled 3D trajectories for the Space Lab UI.
     """
     from src.data.live_catalog import fetch_live_scan_package
+    from src.space.weather import fetch_space_weather
 
     t_start = time.perf_counter()
     lookahead = clamp_lookahead(float(lookahead))
     epoch0 = datetime.now(timezone.utc)
+
+    # Fetch live space weather (cached 15m, non-blocking quiet fallback) to modulate LEO drag
+    try:
+        weather_data = fetch_space_weather(force_refresh=False, timeout=4.0)
+        drag_scale = float(weather_data.get("leo_drag_model", {}).get("drag_density_scale", 1.0))
+    except Exception:
+        weather_data = None
+        drag_scale = 1.0
 
     pkg = fetch_live_scan_package(
         target_norad_id=int(target_norad_id),
@@ -519,6 +534,7 @@ def run_live_scan(
         lookahead=lookahead,
         dt=2.0,
         max_confirmations=max_confirmations,
+        drag_density_scale=drag_scale,
     )
 
     # Stage 3: Physics-Verified Avoidance Maneuver for the #1 closest conjunction
@@ -542,6 +558,7 @@ def run_live_scan(
                     delta_v_ms=float(avoidance_delta_v_ms),
                     burn_time_s=float(burn_time),
                     enable_drag=True,
+                    drag_density_scale=drag_scale,
                 )
                 avoidance["target_debris_id"] = primary_id
                 avoidance["target_norad_id"] = getattr(primary_deb, "norad_id", None)
@@ -571,8 +588,10 @@ def run_live_scan(
         "meta": {
             **_build_meta("live-scan", sample_dt, steps, lookahead),
             "elapsed_ms": elapsed_ms,
+            "drag_density_scale": drag_scale,
         },
         "live_meta": pkg["live_meta"],
+        "space_weather": weather_data,
         "target": {
             "name": target_rec["name"],
             "norad_id": target_rec["norad_id"],

@@ -5,8 +5,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.routes.runs import router as runs_router
 from src.api.routes.ai import router as ai_router
+from src.api.routes.space import router as space_router
 
-app = FastAPI(title="Space Debris Engine & Space Lab API", version="0.3")
+app = FastAPI(title="Space Debris Engine & Space Lab API", version="0.4")
 
 _raw_origins = os.getenv(
     "ALLOWED_ORIGINS",
@@ -31,6 +32,9 @@ def health():
 
 # /simulate/*
 app.include_router(runs_router, prefix="/simulate", tags=["simulate"])
+
+# /space/*
+app.include_router(space_router, prefix="/space", tags=["space"])
 
 # /ai/*
 app.include_router(ai_router, prefix="/ai", tags=["ai"])

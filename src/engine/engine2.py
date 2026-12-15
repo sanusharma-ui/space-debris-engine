@@ -101,6 +101,7 @@ class Engine2:
         enable_third_body: Optional[bool] = None,
         srp_Cr: float = 1.2,
         srp_area_mass_ratio: float = 0.02,
+        drag_density_scale: float = 1.0,
     ):
         """
         dt: base timestep in seconds (used as nominal step)
@@ -128,6 +129,7 @@ class Engine2:
         )
         self.srp_Cr = float(srp_Cr)
         self.srp_area_mass_ratio = float(srp_area_mass_ratio)
+        self.drag_density_scale = max(0.0, float(drag_density_scale))
 
         # Engine-1 instance for optional escalation checks (lightweight screening)
         self.engine1 = Engine1()
@@ -144,7 +146,7 @@ class Engine2:
             J4Perturbation(),
         ]
         if self.enable_drag:
-            models.append(AtmosphericDrag(ballistic_coeff))
+            models.append(AtmosphericDrag(ballistic_coeff, density_scale=self.drag_density_scale))
         if self.enable_srp:
             models.append(
                 SolarRadiationPressure(

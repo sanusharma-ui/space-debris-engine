@@ -1,4 +1,5 @@
 from typing import Any, Dict, Optional
+import json
 import os
 
 import requests
@@ -10,6 +11,7 @@ router = APIRouter()
 class AiRequest(BaseModel):
     prompt: str
     system: Optional[str] = None
+    context: Optional[Dict[str, Any]] = None
 
 def _provider() -> str:
     # "groq" | "gemini" | "disabled"
@@ -84,10 +86,20 @@ def help(req: AiRequest) -> Dict[str, Any]:
             detail="AI disabled. Set AI_PROVIDER=groq and GROQ_API_KEY, or AI_PROVIDER=gemini and GEMINI_API_KEY."
         )
 
-    system = req.system or "You are a mission assistant for a space debris collision avoidance dashboard."
+    system = req.system or (
+        "You are an orbital mechanics and spaceflight mission assistant for SpaceDeb Space Lab. "
+        "Be accurate, concise, and ground every recommendation in the provided live telemetry when present."
+    )
     prompt = (req.prompt or "").strip()
     if not prompt:
         raise HTTPException(status_code=422, detail="prompt required")
+
+    if req.context:
+        try:
+            ctx_json = json.dumps(req.context, default=str)[:4000]
+            prompt = f"Live Space Lab Telemetry Context (JSON):\n{ctx_json}\n\nOperator Question:\n{prompt}"
+        except Exception:
+            pass
 
     if prov == "groq":
         text = _groq_chat(prompt, system)

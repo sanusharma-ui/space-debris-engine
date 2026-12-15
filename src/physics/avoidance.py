@@ -113,6 +113,7 @@ def optimize_avoidance_maneuver(
     enable_srp: Optional[bool] = None,
     enable_third_body: Optional[bool] = None,
     min_perigee_km: float = 160.0,
+    drag_density_scale: float = 1.0,
 ) -> Dict[str, Any]:
     """
     Compute and physics-verify the optimal collision avoidance burn in the satellite's
@@ -141,6 +142,7 @@ def optimize_avoidance_maneuver(
         enable_drag=enable_drag,
         enable_srp=enable_srp,
         enable_third_body=enable_third_body,
+        drag_density_scale=drag_density_scale,
     )
 
     epoch0 = (

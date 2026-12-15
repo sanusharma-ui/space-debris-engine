@@ -86,8 +86,9 @@ class J4Perturbation(ForceModel):
 
 
 class AtmosphericDrag(ForceModel):
-    def __init__(self, ballistic_coeff: float):
+    def __init__(self, ballistic_coeff: float, density_scale: float = 1.0):
         self.B = max(float(ballistic_coeff), 1e-9)
+        self.density_scale = max(0.0, float(density_scale))
 
     def acceleration(self, state, t: float = 0.0) -> np.ndarray:
         position = state.r
@@ -101,7 +102,7 @@ class AtmosphericDrag(ForceModel):
             return np.zeros(3, dtype=float)
 
         altitude = np.linalg.norm(position) - RE
-        rho = atmospheric_density(altitude)
+        rho = atmospheric_density(altitude) * self.density_scale
         if rho <= 0.0:
             return np.zeros(3, dtype=float)
 
