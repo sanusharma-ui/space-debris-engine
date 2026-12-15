@@ -1,15 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  Clock,
   Compass,
-  Gauge,
-  Globe,
   Radio,
   RefreshCw,
-  Satellite,
-  Sparkles,
 } from "lucide-react";
+
+import { DsnLivePanel } from "./DsnLivePanel";
+import { PassPredictorCard } from "./PassPredictorCard";
 
 const C_LIGHT_KMS = 299792.458;
 const AU_KM = 149597870.7;
@@ -201,7 +199,15 @@ function IssGroundTrackMap({ iss }) {
   );
 }
 
-export function DeepSpaceView({ missionsData, loading, onRefresh }) {
+export function DeepSpaceView({
+  missionsData,
+  dsnData,
+  apiBase,
+  loading,
+  dsnLoading,
+  onRefresh,
+  onRefreshDsn,
+}) {
   // Live 1-second wall-clock tick so Voyager 1/2 distances & light times smoothly increment
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -426,8 +432,14 @@ export function DeepSpaceView({ missionsData, loading, onRefresh }) {
         })}
       </div>
 
+      {/* Live NASA Deep Space Network (DSN) Antenna Links */}
+      <DsnLivePanel dsn={dsnData} loading={dsnLoading} onRefresh={onRefreshDsn} />
+
       {/* Live ISS Ground Track Map */}
       <IssGroundTrackMap iss={iss} />
+
+      {/* Overhead Pass Predictor ("Spot the ISS Over My City") */}
+      <PassPredictorCard apiBase={apiBase} />
     </div>
   );
 }

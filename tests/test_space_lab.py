@@ -208,3 +208,99 @@ def test_space_events_and_overview_endpoints(monkeypatch):
     assert ov_body["weather"]["leo_drag_model"]["drag_density_scale"] == pytest.approx(1.0, abs=1e-3)
     assert len(ov_body["missions"]["missions"]) == 5
     assert ov_body["events"]["launches"]["count"] == 1
+    assert "dsn" in ov_body
+
+
+def test_dsn_xml_parser_and_endpoint(monkeypatch):
+    import src.space.dsn as dsn_mod
+
+    dsn_mod.clear_dsn_cache()
+    sample_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <dsn>
+      <station name="cdscc" friendlyName="Canberra" timeUTC="1700000000000"/>
+      <dish name="DSS43" azimuthAngle="142.5" elevationAngle="48.2" windSpeed="12.0" activity="Receiving">
+        <downSignal active="true" signalType="data" dataRate="160" frequency="8420432097" power="-158.3" spacecraft="VGR2" spacecraftId="32"/>
+        <upSignal active="true" signalType="data" frequency="7175000000" power="18.0" spacecraft="VGR2"/>
+        <target name="VGR2" id="32" uplegRange="21000000000" downlegRange="21000000000" rtlt="140000"/>
+      </dish>
+      <station name="mdscc" friendlyName="Madrid" timeUTC="1700000000000"/>
+      <dish name="DSS63" azimuthAngle="210.0" elevationAngle="61.0" windSpeed="5.0" activity="Receiving">
+        <downSignal active="true" signalType="data" dataRate="28000000" frequency="26000000000" power="-112.0" spacecraft="JWST" spacecraftId="170"/>
+        <target name="JWST" id="170" uplegRange="1500000" downlegRange="1500000" rtlt="10.0"/>
+      </dish>
+    </dsn>"""
+
+    parsed = dsn_mod.parse_dsn_xml(sample_xml)
+    assert parsed["total_stations"] == 2
+    assert parsed["active_link_count"] == 2
+    vgr_link = parsed["active_links"][0]
+    assert vgr_link["spacecraft_name"] == "Voyager 2"
+    assert vgr_link["dish"] == "DSS43"
+    assert vgr_link["band"] == "X-Band"
+    assert vgr_link["data_rate_str"] == "160 bps"
+    assert vgr_link["direction"] == "TX + RX"
+
+    class FakeResp:
+        text = sample_xml
+        def raise_for_status(self):
+            return None
+
+    monkeypatch.setattr(dsn_mod.requests, "get", lambda *a, **kw: FakeResp())
+    client = TestClient(app)
+    resp = client.get("/space/dsn?force_refresh=true")
+    assert resp.status_code == 200
+    assert resp.json()["active_link_count"] == 2
+
+
+def test_b_plane_projection_in_engine2_and_avoidance():
+    from src.physics.avoidance import optimize_avoidance_maneuver
+    from src.physics.entity import Entity
+    from src.config.settings import GM
+
+    r0 = 6_778_137.0
+    v_circ = np.sqrt(GM / r0)
+    sat = Entity([r0, 0.0, 0.0], [0.0, v_circ, 0.0])
+    deb = Entity([r0 + 30.0, 150.0, 0.0], [-0.1, v_circ - 0.5, 0.0])
+    sat.epoch_utc = deb.epoch_utc = datetime(2026, 12, 16, tzinfo=timezone.utc)
+
+    plan = optimize_avoidance_maneuver(
+        sat, deb, duration=400.0, delta_v_ms=0.5, dt=2.0,
+        enable_drag=False, enable_srp=False, enable_third_body=False,
+    )
+    nom_bp = plan["nominal"]["b_plane"]
+    rec_bp = plan["recommended"]["b_plane"]
+    assert nom_bp is not None
+    assert rec_bp is not None
+    assert nom_bp["sigma_major_m"] >= nom_bp["sigma_minor_m"] > 0
+    assert rec_bp["miss_2d_m"] > nom_bp["miss_2d_m"]
+
+
+def test_overhead_pass_predictor_computes_real_iss_passes(monkeypatch):
+    import src.data.live_catalog as live_mod
+
+    now = datetime.now(timezone.utc)
+    yr2 = now.year % 100
+    doy = now.timetuple().tm_yday
+    epoch_field = f"{yr2:02d}{doy:03d}.50000000"
+
+    fake_iss_rec = {
+        "norad_id": 25544,
+        "name": "ISS (ZARYA)",
+        "tle1": f"1 25544U 98067A   {epoch_field}  .00016717  00000+0  30000-3 0  9995",
+        "tle2": "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.49815350489123",
+        "tle_epoch_utc": now.isoformat(),
+        "tle_age_hours": 1.0,
+        "freshness": "live_network",
+    }
+    monkeypatch.setattr(live_mod, "fetch_live_target_tle", lambda *a, **kw: fake_iss_rec)
+
+    client = TestClient(app)
+    resp = client.get("/space/passes?lat=28.6139&lon=77.2090&norad_id=25544&hours=48&min_elevation=10")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["satellite"]["norad_id"] == 25544
+    assert body["total_passes"] >= 2
+    first = body["passes"][0]
+    assert first["max_elevation_deg"] >= 10.0
+    assert first["visibility"] in {"VISIBLE", "DAYLIGHT", "ECLIPSED"}
+    assert len(first["sky_arc"]) >= 2

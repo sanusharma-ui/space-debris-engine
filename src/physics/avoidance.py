@@ -225,6 +225,7 @@ def optimize_avoidance_maneuver(
             "post_perigee_km": post_perigee_km,
             "delta_perigee_km": float(post_perigee_km - nominal_perigee_km),
             "perigee_safe": bool(perigee_safe),
+            "b_plane": res.get("b_plane"),
         }
 
     # 4. Evaluate all 6 cardinal RTN burns with full RK45 propagation
@@ -287,6 +288,7 @@ def optimize_avoidance_maneuver(
             "collision": bool(nominal_res.get("collision", False)),
             "conjunction": bool(nominal_res.get("conjunction", False)),
             "miss_rtn_m": nominal_res.get("miss_rtn_m"),
+            "b_plane": nominal_res.get("b_plane"),
             "encounter_type": nominal_res.get("encounter_type"),
             "approach_angle_deg": nominal_res.get("approach_angle_deg"),
             "perigee_km": nominal_perigee_km,

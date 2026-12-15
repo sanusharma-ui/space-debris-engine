@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import { api, formatDistance, formatProbability } from "../lib/api";
+import { BPlaneBullseye } from "./BPlaneBullseye";
 
 const TABS = [
   { id: "avoidance", label: "Avoidance Optimizer", icon: Compass },
@@ -371,6 +372,16 @@ export function WorkbenchView({
                 </div>
 
                 <p className="text-xs leading-relaxed text-zinc-400">{avResult.rationale}</p>
+
+                {avResult.nominal?.b_plane && (
+                  <BPlaneBullseye
+                    nominalBPlane={avResult.nominal.b_plane}
+                    candidates={avResult.candidates || []}
+                    recommendedAxis={avResult.recommended.axis}
+                    nominalMissM={avResult.nominal.miss_distance_m}
+                    debrisName={avResult.target_debris_id || "Debris"}
+                  />
+                )}
 
                 <div
                   tabIndex={0}

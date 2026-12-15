@@ -4,6 +4,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, HTTPException, Query
 
+from src.space.dsn import fetch_dsn_live
 from src.space.events import (
     fetch_all_space_events,
     fetch_apod,
@@ -16,6 +17,7 @@ from src.space.missions import (
     get_all_missions,
     get_mission_by_id,
 )
+from src.space.passes import PRESET_CITIES, predict_live_passes
 from src.space.weather import fetch_space_weather
 
 router = APIRouter()
@@ -118,6 +120,48 @@ def astronomy_picture_of_the_day(
         raise HTTPException(status_code=503, detail=f"NASA APOD unavailable: {exc}")
 
 
+@router.get("/dsn")
+def nasa_dsn_live(force_refresh: bool = Query(default=False)) -> Dict[str, Any]:
+    """
+    Live NASA Deep Space Network (DSN) antenna links at Goldstone, Madrid,
+    and Canberra (Voyager 1/2, JWST, Mars orbiters/rovers, etc.).
+    """
+    return fetch_dsn_live(force_refresh=force_refresh)
+
+
+@router.get("/passes")
+def overhead_passes(
+    lat: float = Query(default=28.6139, ge=-90.0, le=90.0, description="Observer latitude in degrees"),
+    lon: float = Query(default=77.2090, ge=-180.0, le=180.0, description="Observer longitude in degrees"),
+    norad_id: int = Query(default=25544, gt=0, description="Target satellite NORAD ID (default 25544 = ISS)"),
+    hours: float = Query(default=48.0, ge=1.0, le=96.0),
+    min_elevation: float = Query(default=10.0, ge=0.0, le=80.0),
+    force_refresh: bool = Query(default=False),
+) -> Dict[str, Any]:
+    """
+    Predict upcoming overhead satellite passes and naked-eye visibility windows
+    for any observer location on Earth using vectorized SGP4 + twilight/sunlight physics.
+    """
+    try:
+        return predict_live_passes(
+            lat_deg=lat,
+            lon_deg=lon,
+            norad_id=norad_id,
+            hours=hours,
+            min_elevation_deg=min_elevation,
+            force_refresh=force_refresh,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Pass prediction failed: {exc}")
+
+
+@router.get("/passes/cities")
+def pass_preset_cities() -> Dict[str, Any]:
+    return {"cities": PRESET_CITIES}
+
+
 @router.get("/overview")
 def space_lab_overview(
     force_refresh: bool = Query(default=False),
@@ -126,17 +170,18 @@ def space_lab_overview(
     """
     Single aggregated Space Lab endpoint returning live Space Weather (with LEO drag
     multiplier), Deep-Space Missions (Voyager 1/2, JWST, New Horizons, Parker, ISS),
-    Upcoming Rocket Launches, Space Events, Near-Earth Asteroids, and NASA APOD.
+    Live NASA Deep Space Network (DSN) links, Upcoming Launches, Events, Asteroids, and APOD.
     """
     now = datetime.now(timezone.utc)
     tasks = {
         "weather": lambda: fetch_space_weather(force_refresh=force_refresh),
         "missions": lambda: get_all_missions(use_horizons=False, include_iss=include_iss),
         "events": lambda: fetch_all_space_events(force_refresh=force_refresh, include_apod=True),
+        "dsn": lambda: fetch_dsn_live(force_refresh=force_refresh),
     }
     out: Dict[str, Any] = {"generated_at_utc": now.isoformat(), "errors": {}}
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         futs = {pool.submit(fn): key for key, fn in tasks.items()}
         for fut, key in futs.items():
             try:

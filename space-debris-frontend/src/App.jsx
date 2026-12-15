@@ -41,6 +41,7 @@ export default function App() {
 
   const [spaceOverview, setSpaceOverview] = useState(null);
   const [spaceLoading, setSpaceLoading] = useState(false);
+  const [dsnLoading, setDsnLoading] = useState(false);
 
   const [workbenchPrefill, setWorkbenchPrefill] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -106,6 +107,18 @@ export default function App() {
       // keep existing data on transient error
     } finally {
       setSpaceLoading(false);
+    }
+  };
+
+  const handleRefreshDsn = async () => {
+    setDsnLoading(true);
+    try {
+      const fresh = await api.getDsnLive(true, apiBase);
+      setSpaceOverview((prev) => ({ ...(prev || {}), dsn: fresh }));
+    } catch {
+      // keep previous dsn state on transient error
+    } finally {
+      setDsnLoading(false);
     }
   };
 
@@ -366,8 +379,12 @@ export default function App() {
                   {activeView === "deep-space" && (
                     <DeepSpaceView
                       missionsData={spaceOverview?.missions}
+                      dsnData={spaceOverview?.dsn}
+                      apiBase={apiBase}
                       loading={spaceLoading}
+                      dsnLoading={dsnLoading}
                       onRefresh={() => handleRefreshSpaceOverview(true)}
+                      onRefreshDsn={handleRefreshDsn}
                     />
                   )}
 

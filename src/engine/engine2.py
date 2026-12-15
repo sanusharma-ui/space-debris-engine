@@ -395,6 +395,7 @@ class Engine2:
             drift_deb = None
 
         covariance_probability = None
+        b_plane = None
         try:
             if t_min is not None and rel_pos_at_min is not None and rel_vel_at_min_vec is not None:
                 P_sat, _, _ = propagate_covariance(
@@ -411,11 +412,17 @@ class Engine2:
                     debris.cov_vel,
                     float(t_min),
                 )
-                from src.physics.chan_probability import chan_collision_probability
-                if np.linalg.norm(rel_vel_at_min_vec) >= 1e-6 and 0 < t_min < duration:
-                    covariance_probability = float(chan_collision_probability(
-                        rel_pos_at_min, rel_vel_at_min_vec, P_sat + P_deb, COLLISION_RADIUS
-                    ))
+                from src.physics.chan_probability import b_plane_projection, chan_collision_probability
+                P_rel = P_sat + P_deb
+                if np.linalg.norm(rel_vel_at_min_vec) >= 1e-6:
+                    # Use debris relative to satellite (deb - sat) for intuitive satellite-centered B-plane
+                    b_plane = b_plane_projection(
+                        -rel_pos_at_min, -rel_vel_at_min_vec, P_rel, COLLISION_RADIUS
+                    )
+                    if 0 < t_min < duration:
+                        covariance_probability = float(chan_collision_probability(
+                            rel_pos_at_min, rel_vel_at_min_vec, P_rel, COLLISION_RADIUS
+                        ))
         except Exception:
             covariance_probability = None
 
@@ -450,6 +457,7 @@ class Engine2:
             "miss_distance": min_dist,
             "relative_velocity": rel_v_at_min,
             "miss_rtn_m": miss_rtn_m,
+            "b_plane": b_plane,
             "approach_angle_deg": approach_angle_deg,
             "encounter_type": encounter_type,
             "collision_probability": covariance_probability,

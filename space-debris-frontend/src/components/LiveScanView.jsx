@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import { OrbitCanvas3D } from "./OrbitCanvas3D";
+import { BPlaneBullseye } from "./BPlaneBullseye";
 import {
   formatDistance,
   formatDuration,
@@ -545,6 +546,17 @@ export function LiveScanView({
           )}
         </div>
       </div>
+
+      {/* 2D B-Plane Encounter Bullseye (NASA CARA / ESA style covariance + burn shift) */}
+      {(avoidance?.nominal?.b_plane || topConfirmation?.b_plane) && (
+        <BPlaneBullseye
+          nominalBPlane={avoidance?.nominal?.b_plane || topConfirmation?.b_plane}
+          candidates={avoidance?.candidates || []}
+          recommendedAxis={avoidance?.recommended?.axis || null}
+          nominalMissM={avoidance?.nominal?.miss_distance_m ?? topConfirmation?.miss_distance}
+          debrisName={avoidance?.target_debris_id || topConfirmation?.debris_id || "Debris"}
+        />
+      )}
 
       {/* Engine-2 RK45 Confirmations Strip (when available) */}
       {confirmations.length > 0 && (

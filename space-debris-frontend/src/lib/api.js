@@ -77,6 +77,21 @@ export const api = {
     requestJson(`/space/iss?force_refresh=${forceRefresh ? "true" : "false"}`, { baseUrl }),
   getSpaceEvents: (forceRefresh = false, baseUrl) =>
     requestJson(`/space/events?force_refresh=${forceRefresh ? "true" : "false"}`, { baseUrl }),
+  getDsnLive: (forceRefresh = false, baseUrl) =>
+    requestJson(`/space/dsn?force_refresh=${forceRefresh ? "true" : "false"}`, { baseUrl }),
+  getOverheadPasses: (
+    { lat = 28.6139, lon = 77.209, norad_id = 25544, hours = 48, min_elevation = 10 } = {},
+    baseUrl,
+  ) => {
+    const qs = new URLSearchParams({
+      lat: String(lat),
+      lon: String(lon),
+      norad_id: String(norad_id),
+      hours: String(hours),
+      min_elevation: String(min_elevation),
+    });
+    return requestJson(`/space/passes?${qs.toString()}`, { baseUrl });
+  },
   askAi: (prompt, context, baseUrl) =>
     requestJson("/ai/help", { method: "POST", body: { prompt, context }, baseUrl }),
 };
