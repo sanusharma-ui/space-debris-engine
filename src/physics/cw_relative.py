@@ -87,9 +87,11 @@ def cw_time_of_closest_approach(
     x0 = float(np.dot(rel_r, er))
     y0 = float(np.dot(rel_r, ey))
     z0 = float(np.dot(rel_r, ez))
-    vx0 = float(np.dot(rel_v, er))
-    vy0 = float(np.dot(rel_v, ey))
-    vz0 = float(np.dot(rel_v, ez))
+    # CW velocities are derivatives in the rotating Hill frame, not inertial velocities.
+    rotating_rel_v = rel_v - np.cross(n * ez, rel_r)
+    vx0 = float(np.dot(rotating_rel_v, er))
+    vy0 = float(np.dot(rotating_rel_v, ey))
+    vz0 = float(np.dot(rotating_rel_v, ez))
 
     # Vectorized sampling of CW analytic solution
     times = np.linspace(0.0, horizon, max(3, int(n_samples)))
@@ -117,13 +119,28 @@ def cw_time_of_closest_approach(
     if miss > 0.1 * r0:
         # CW may be invalid here; fallback to linear short-window analytic TCA
         tca_lin, miss_lin = time_of_closest_approach(r_sat, v_sat, r_deb, v_deb)
+        tca_lin = float(np.clip(tca_lin, 0.0, horizon))
         rel_pos_at_tca = (r_deb + v_deb * tca_lin) - (r_sat + v_sat * tca_lin)
+        miss_lin = np.linalg.norm(rel_pos_at_tca)
         rel_vel_at_tca = v_deb - v_sat
         return float(tca_lin), float(miss_lin), rel_pos_at_tca, rel_vel_at_tca
 
     # Compute relative velocity at TCA using analytic CW velocity
-    _, vel_hill = _cw_state_at_t(x0, y0, z0, vx0, vy0, vz0, n, tca)
-    rel_vel_at_tca = vel_hill[0] * er + vel_hill[1] * ey + vel_hill[2] * ez
-    rel_pos_at_tca = rel[idx_min]
+    if 0 < idx_min < len(times) - 1:
+        from scipy.optimize import minimize_scalar
+        def distance_squared(t):
+            pos, _ = _cw_state_at_t(x0, y0, z0, vx0, vy0, vz0, n, t)
+            return float(pos @ pos)
+        refined = minimize_scalar(distance_squared, bounds=(times[idx_min - 1], times[idx_min + 1]), method="bounded")
+        if refined.success and refined.fun < miss * miss:
+            tca = float(refined.x)
+    pos_hill, vel_hill = _cw_state_at_t(x0, y0, z0, vx0, vy0, vz0, n, tca)
+    angle = n * tca
+    er_t = np.cos(angle) * er + np.sin(angle) * ey
+    ey_t = -np.sin(angle) * er + np.cos(angle) * ey
+    rel_pos_at_tca = pos_hill[0] * er_t + pos_hill[1] * ey_t + pos_hill[2] * ez
+    rel_vel_at_tca = (vel_hill[0] * er_t + vel_hill[1] * ey_t + vel_hill[2] * ez
+                      + np.cross(n * ez, rel_pos_at_tca))
+    miss = float(np.linalg.norm(rel_pos_at_tca))
 
     return float(tca), float(miss), rel_pos_at_tca, rel_vel_at_tca

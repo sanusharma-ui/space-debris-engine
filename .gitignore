@@ -54,3 +54,4 @@ pytest_cache/
 
 # Runtime / cache files
 tle_cache.json
+live_catalog_cache.json

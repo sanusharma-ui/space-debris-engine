@@ -19,15 +19,14 @@ def collision_probability_fallback(miss_distance, cov_rel=None):
 
 def collision_probability(miss_distance, cov_rel=None, rel_pos=None, rel_vel=None, collision_radius=COLLISION_RADIUS):
     """
-    Wrapper: try Chan-style accurate 2D integral if rel_pos & rel_vel provided and cov_rel available.
-    Else fallback to simple Gaussian heuristic.
-    NOTE: Chan-style code lives in src.physics.chan_probability (unchanged here).
-    """
-    # If inside collision radius -> certain collision
-    if float(miss_distance) <= collision_radius:
-        return 1.0
+    Compute encounter-plane collision probability via Chan's 2D Gaussian integral when
+    covariance and relative encounter vectors are provided, falling back to a scalar
+    screening heuristic otherwise.
 
-    # Try full Chan if available (import inside to avoid circular imports)
+    Note: A nominal miss distance <= collision_radius does NOT imply P_c = 1.0 when
+    position uncertainty is non-zero; Chan's integral evaluates the true disk integral.
+    """
+    # Try full Chan B-plane integral first whenever covariance + encounter vectors exist
     try:
         if (cov_rel is not None) and (rel_pos is not None) and (rel_vel is not None):
             from src.physics.chan_probability import chan_collision_probability
@@ -37,6 +36,9 @@ def collision_probability(miss_distance, cov_rel=None, rel_pos=None, rel_vel=Non
     except Exception:
         # fall through to fallback
         pass
+
+    if float(miss_distance) <= collision_radius:
+        return 1.0
 
     # fallback simple Gaussian
     return collision_probability_fallback(miss_distance, cov_rel=cov_rel)

@@ -94,13 +94,17 @@ def _as_entity(obj: Any) -> Entity:
     if isinstance(obj, Entity):
         return obj
     bc = float(getattr(obj, "ballistic_coeff", getattr(settings, "DEFAULT_BALLISTIC_COEFF", 50.0)))
-    return Entity(
+    ent = Entity(
         position=getattr(obj, "position"),
         velocity=getattr(obj, "velocity"),
         ballistic_coeff=bc,
         cov_pos=getattr(obj, "cov_pos", None),
         cov_vel=getattr(obj, "cov_vel", None),
     )
+    for attr in ("name", "norad_id", "epoch_utc", "frame", "tle1", "tle2", "satrec"):
+        if hasattr(obj, attr):
+            setattr(ent, attr, getattr(obj, attr))
+    return ent
 
 
 def run_simulation(
@@ -108,7 +112,8 @@ def run_simulation(
     satellite: Any,
     debris_list: List[Any],
     dt: float,
-    steps: int
+    steps: int,
+    horizon: float = None,
 ) -> Tuple[List[Dict], List, List]:
     """
     Engine selector and simulation runner.
@@ -122,7 +127,7 @@ def run_simulation(
     # =========================
     if engine_name == "engine1":
         engine = Engine1()
-        raw = engine.run(satellite, debris_list, dt=dt, steps=steps)
+        raw = engine.run(satellite, debris_list, dt=dt, steps=steps, horizon=horizon)
         results, positions_sat, positions_debris = _normalize_engine1_output(raw, debris_list)
         return results, positions_sat, positions_debris
 
@@ -140,7 +145,7 @@ def run_simulation(
         # Convert Satellite -> Entity (PRESERVE cov/vel/bc if present)
         sat_entity = _as_entity(satellite)
 
-        duration = float(getattr(settings, "LOOKAHEAD_SEC", steps * dt))
+        duration = float(horizon) if horizon is not None else float(getattr(settings, "LOOKAHEAD_SEC", steps * dt))
 
         for debris in debris_list:
             deb_entity = _as_entity(debris)

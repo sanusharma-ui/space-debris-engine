@@ -10,6 +10,7 @@ instead of nested Python loops.
 """
 
 import numpy as np
+from scipy.integrate import trapezoid
 from typing import Tuple
 
 
@@ -82,12 +83,7 @@ def chan_collision_probability(
 
     vnorm = np.linalg.norm(rel_vel)
     if vnorm < 1e-6:
-        # Very low relative velocity → fallback to isotropic approximation
-        sigma = np.sqrt(np.trace(cov_rel) / 3.0)
-        sigma = max(sigma, 10.0)  # avoid division by zero or tiny values
-        d = np.linalg.norm(rel_pos)
-        p = np.exp(-0.5 * (d / sigma) ** 2)
-        return float(np.clip(p, 0.0, 1.0))
+        raise ValueError("Encounter plane is undefined for near-zero relative velocity")
 
     # Unit vector along relative velocity (defines normal to B-plane)
     u = rel_vel / vnorm
@@ -148,8 +144,8 @@ def chan_collision_probability(
     integrand = density * rmat
 
     # Integrate first along radius (axis=1), then along theta (axis=0)
-    int_r = np.trapz(integrand, rs, axis=1)          # shape (n_theta+1,)
-    integral = np.trapz(int_r, thetas)               # scalar
+    int_r = trapezoid(integrand, rs, axis=1)
+    integral = trapezoid(int_r, thetas)
 
     # Normalization constant of 2D Gaussian
     norm = 1.0 / (2.0 * np.pi * np.sqrt(detC2))

@@ -47,6 +47,22 @@ This split usually reduces expensive propagations by orders of magnitude while k
 
 ## Engine details
 
+### Validation status
+
+The engine remains a research prototype. Screening scores are heuristics; TLEs
+do not supply measured covariance, so the default uncertainty is assumed. The
+confirmation encounter-plane probability is an approximate model and is absent
+when the closest approach is at the simulation boundary or the relative speed
+is too small. A nominal collision is not equivalent to probability one. Frame
+conversions, covariance propagation, long-duration screening recall, and
+independent conjunction benchmarks still require validation before operational
+use. The dashboard's orbit illustration is not a propagated trajectory.
+
+Run the offline regression suite with `python -m pytest tests -q`. It includes
+zonal-gravity potential gradients, a circular-orbit integrator reference,
+encounter-plane probability, screening-window and API contract checks. These
+checks do not establish catalog-wide accuracy or operational suitability.
+
 ### Engine‑1 (screening)
 **Purpose:** quick, conservative elimination of obvious non‑threats.
 

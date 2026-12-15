@@ -28,7 +28,7 @@ from src.physics.forces import (
 from src.physics.solver_rk45 import RK45Solver
 from src.physics.utils import specific_energy
 from src.physics.ephemeris import seconds_since_j2000
-from src.physics.covariance import propagate_covariance
+from src.physics.covariance import propagate_covariance, rtn_frame_basis
 from src.physics.probability import collision_probability
 from src.config.settings import COLLISION_RADIUS, DANGER_RADIUS
 from src.engine.engine1 import Engine1
@@ -112,6 +112,8 @@ class Engine2:
         srp_area_mass_ratio: spacecraft area-to-mass ratio (A/m) [m^2/kg]
         """
         self.dt_base = float(dt)
+        if not np.isfinite(self.dt_base) or self.dt_base <= 0:
+            raise ValueError("dt must be finite and positive")
         self.adaptive_threshold = float(adaptive_threshold)
         self.enable_drag = bool(enable_drag)
         self.enable_srp = bool(
@@ -154,7 +156,7 @@ class Engine2:
             models.append(ThirdBodyForce(include_sun=True, include_moon=True))
         return CompositeForce(*models)
 
-    def run(self, satellite: Entity, debris: Entity, duration: float, use_engine1_escalation: bool = True) -> Dict[str, Any]:
+    def run(self, satellite: Entity, debris: Entity, duration: float, use_engine1_escalation: bool = False) -> Dict[str, Any]:
         """
         Run a single high-fidelity propagation for the given duration (seconds).
 
@@ -170,6 +172,8 @@ class Engine2:
             "note": optional str
           }
         """
+        if not np.isfinite(duration) or duration <= 0:
+            raise ValueError("duration must be finite and positive")
         # Optional quick escalation check using Engine-1 (helps skip unnecessary high-fidelity runs)
         if use_engine1_escalation:
             try:
@@ -177,13 +181,14 @@ class Engine2:
                     satellite,
                     [debris],
                     dt=self.dt_base,
-                    steps=max(1, int(duration / self.dt_base)),
+                    steps=max(1, int(np.ceil(duration / self.dt_base))),
+                    horizon=duration,
                 )
                 if isinstance(screening, dict) and "screening" in screening:
                     recs = screening["screening"]
                     if recs and isinstance(recs, list):
                         p = float(recs[0].get("probability", recs[0].get("prob", 0.0)))
-                        if p <= 0.0:
+                        if not any(r.get("is_high_risk", False) for r in recs):
                             return {
                                 "closest_time": None,
                                 "miss_distance": float(recs[0].get("miss_distance", float("inf"))),
@@ -247,6 +252,9 @@ class Engine2:
         rel_v_at_min: Optional[float] = None
         rel_pos_at_min: Optional[np.ndarray] = None
         rel_vel_at_min_vec: Optional[np.ndarray] = None
+        sat_at_min = sat_initial.copy()
+        deb_at_min = deb_initial.copy()
+        best_bracket: Optional[tuple] = None
         macro_steps = 0
         max_macro_steps = int(getattr(settings, "ENGINE2_MAX_MACRO_STEPS", 2_000_000))
         note = None
@@ -261,25 +269,33 @@ class Engine2:
             rel_v_at_min = float(np.linalg.norm(rel_vel))
             rel_pos_at_min = rel_pos.copy()
             rel_vel_at_min_vec = rel_vel.copy()
+            sat_at_min = sat_state.copy()
+            deb_at_min = deb_state.copy()
 
-        # Propagation loop with adaptive timestep
+        # Propagation loop with velocity-aware adaptive timestep
         while t < duration and macro_steps < max_macro_steps:
             rel_pos = sat_state.r - deb_state.r
             rel_vel = sat_state.v - deb_state.v
             dist = float(np.linalg.norm(rel_pos))
             rel_speed = float(np.linalg.norm(rel_vel))
 
-            # choose dt: refine when close
-            if dist < self.adaptive_threshold:
+            # Velocity-aware approach zone so high-speed crossings never jump past refinement
+            approach_zone = max(5.0 * self.adaptive_threshold, 3.0 * rel_speed * self.dt_base)
+            closing = float(np.dot(rel_pos, rel_vel)) < 0.0
+            ttc = (-float(np.dot(rel_pos, rel_vel)) / (rel_speed * rel_speed)) if (closing and rel_speed > 1e-9) else float("inf")
+
+            # Only subdivide macro-step when actively closing on an imminent encounter;
+            # RK45 already maintains rtol=1e-9 inside each macro-step and Brent refines TCA exactly.
+            if closing and dist < approach_zone and ttc <= 4.0 * self.dt_base:
                 subdivisions = max(1, int(getattr(settings, "ENGINE2_NEAR_APPROACH_SUBDIVISIONS", 10)))
                 current_dt = max(self.dt_base / float(subdivisions), _MIN_DT)
             else:
                 current_dt = self.dt_base
 
-            if rel_speed > 1e-9 and dist < (5.0 * self.adaptive_threshold):
-                ttc = -float(np.dot(rel_pos, rel_vel)) / (rel_speed * rel_speed)
-                if 0.0 < ttc < current_dt:
-                    current_dt = max(_MIN_DT, min(current_dt, ttc / 2.0))
+            if closing and dist < approach_zone and 0.0 < ttc < current_dt:
+                # Floor step above Zeno-paradox micro-stepping; Brent refines exact TCA inside the bracket
+                min_bracket_dt = max(_MIN_DT, min(0.1, self.dt_base / 20.0))
+                current_dt = max(min_bracket_dt, min(current_dt, ttc))
 
             # avoid overshoot
             current_dt = min(current_dt, duration - t)
@@ -303,6 +319,7 @@ class Engine2:
                 rel_v1,
                 current_dt,
             )
+            step_start_t = t
             t += current_dt
             macro_steps += 1
 
@@ -310,13 +327,57 @@ class Engine2:
             if seg_dist < min_dist:
                 rel_v_avg = 0.5 * (rel_v0 + rel_v1)
                 min_dist = seg_dist
-                t_min = float(t - current_dt + tau)
+                t_min = float(step_start_t + tau)
                 rel_v_at_min = seg_rel_speed
                 rel_pos_at_min = rel_r0 + rel_v_avg * tau
                 rel_vel_at_min_vec = rel_v_avg
+                best_bracket = (step_start_t, current_dt, sat_prev, deb_prev)
+
+        # Nonlinear RK45 sub-step Brent refinement inside the closest macro-step bracket
+        if best_bracket is not None:
+            b_t0, b_dt, b_sat0, b_deb0 = best_bracket
+            if b_dt > 1e-5:
+                try:
+                    from scipy.optimize import minimize_scalar
+
+                    def _exact_dist_sq(local_tau: float) -> float:
+                        if local_tau <= 0.0:
+                            s_s, d_s = b_sat0, b_deb0
+                        else:
+                            s_s = solver_sat.step(b_sat0.copy(), float(local_tau), epoch_seconds + b_t0)
+                            d_s = solver_deb.step(b_deb0.copy(), float(local_tau), epoch_seconds + b_t0)
+                        dr = s_s.r - d_s.r
+                        return float(np.dot(dr, dr))
+
+                    opt = minimize_scalar(
+                        _exact_dist_sq,
+                        bounds=(0.0, float(b_dt)),
+                        method="bounded",
+                        options={"xatol": 1e-4, "maxiter": 25},
+                    )
+                    if opt.success and np.isfinite(opt.fun):
+                        tau_opt = float(opt.x)
+                        if tau_opt <= 0.0:
+                            s_opt, d_opt = b_sat0.copy(), b_deb0.copy()
+                        else:
+                            s_opt = solver_sat.step(b_sat0.copy(), tau_opt, epoch_seconds + b_t0)
+                            d_opt = solver_deb.step(b_deb0.copy(), tau_opt, epoch_seconds + b_t0)
+                        dr_opt = s_opt.r - d_opt.r
+                        dv_opt = s_opt.v - d_opt.v
+                        d_opt_norm = float(np.linalg.norm(dr_opt))
+                        if d_opt_norm <= min_dist + 1e-3:
+                            min_dist = d_opt_norm
+                            t_min = float(b_t0 + tau_opt)
+                            rel_pos_at_min = dr_opt
+                            rel_vel_at_min_vec = dv_opt
+                            rel_v_at_min = float(np.linalg.norm(dv_opt))
+                            sat_at_min = s_opt
+                            deb_at_min = d_opt
+                except Exception:
+                    pass
 
         if macro_steps >= max_macro_steps and t < duration:
-            note = "Stopped at Engine-2 macro-step safety limit before full duration."
+            raise RuntimeError("Engine-2 macro-step limit reached before full duration")
 
         collision = bool(min_dist <= COLLISION_RADIUS)
         conjunction = bool(min_dist <= DANGER_RADIUS)
@@ -348,23 +409,49 @@ class Engine2:
                     debris.cov_vel,
                     float(t_min),
                 )
-                covariance_probability = float(
-                    collision_probability(
-                        miss_distance=min_dist,
-                        cov_rel=P_sat + P_deb,
-                        rel_pos=rel_pos_at_min,
-                        rel_vel=rel_vel_at_min_vec,
-                        collision_radius=COLLISION_RADIUS,
-                    )
-                )
+                from src.physics.chan_probability import chan_collision_probability
+                if np.linalg.norm(rel_vel_at_min_vec) >= 1e-6 and 0 < t_min < duration:
+                    covariance_probability = float(chan_collision_probability(
+                        rel_pos_at_min, rel_vel_at_min_vec, P_sat + P_deb, COLLISION_RADIUS
+                    ))
         except Exception:
             covariance_probability = None
+
+        # Real RTN encounter geometry (debris relative to satellite in satellite's RTN frame)
+        miss_rtn_m = None
+        approach_angle_deg = None
+        encounter_type = None
+        try:
+            er, et, en = rtn_frame_basis(sat_at_min.r, sat_at_min.v)
+            deb_rel_sat = deb_at_min.r - sat_at_min.r
+            miss_rtn_m = {
+                "radial": float(np.dot(deb_rel_sat, er)),
+                "along_track": float(np.dot(deb_rel_sat, et)),
+                "cross_track": float(np.dot(deb_rel_sat, en)),
+            }
+            vs_n = float(np.linalg.norm(sat_at_min.v))
+            vd_n = float(np.linalg.norm(deb_at_min.v))
+            if vs_n > 1e-6 and vd_n > 1e-6:
+                cos_ang = float(np.clip(np.dot(sat_at_min.v, deb_at_min.v) / (vs_n * vd_n), -1.0, 1.0))
+                approach_angle_deg = float(np.degrees(np.arccos(cos_ang)))
+                if approach_angle_deg >= 135.0:
+                    encounter_type = "head-on"
+                elif approach_angle_deg >= 45.0:
+                    encounter_type = "crossing"
+                else:
+                    encounter_type = "co-orbital"
+        except Exception:
+            pass
 
         out = {
             "closest_time": t_min,
             "miss_distance": min_dist,
             "relative_velocity": rel_v_at_min,
+            "miss_rtn_m": miss_rtn_m,
+            "approach_angle_deg": approach_angle_deg,
+            "encounter_type": encounter_type,
             "collision_probability": covariance_probability,
+            "probability_note": "Approximate encounter-plane estimate using assumed or supplied covariance; null when encounter-plane assumptions do not apply.",
             "collision": collision,
             "conjunction": conjunction,
             "energy_drift_sat_percent": drift_sat,
@@ -462,6 +549,11 @@ class Engine2:
                     cov_vel=cov_vel_deb,
                 )
 
+                for original, perturbed in ((satellite, sat_pert), (debris, deb_pert)):
+                    for attr in ("epoch_utc", "frame"):
+                        if hasattr(original, attr):
+                            setattr(perturbed, attr, getattr(original, attr))
+
                 res = self.run(sat_pert, deb_pert, duration, use_engine1_escalation=use_engine1_escalation)
                 min_dist = float(res.get("miss_distance", float("inf")))
                 min_dists.append(min_dist)
@@ -491,6 +583,11 @@ class Engine2:
                     cov_vel=cov_vel_deb,
                 )
 
+                for original, perturbed in ((satellite, sat_pert), (debris, deb_pert)):
+                    for attr in ("epoch_utc", "frame"):
+                        if hasattr(original, attr):
+                            setattr(perturbed, attr, getattr(original, attr))
+
                 res = self.run(sat_pert, deb_pert, duration, use_engine1_escalation=use_engine1_escalation)
                 min_dist = float(res.get("miss_distance", float("inf")))
                 min_dists.append(min_dist)
@@ -509,6 +606,20 @@ class Engine2:
             else np.array([float("inf")] * 5)
         )
 
+        histogram = []
+        if min_dists:
+            finite_dists = [d for d in min_dists if np.isfinite(d)]
+            if finite_dists:
+                counts, edges = np.histogram(finite_dists, bins=min(12, max(4, len(finite_dists) // 5)))
+                for c_val, lo, hi in zip(counts, edges[:-1], edges[1:]):
+                    histogram.append(
+                        {
+                            "min_m": float(lo),
+                            "max_m": float(hi),
+                            "count": int(c_val),
+                        }
+                    )
+
         return {
             "collision_probability": coll_prob,
             "conjunction_probability": conj_prob,
@@ -521,6 +632,7 @@ class Engine2:
                 "p95": float(percentiles[3]),
                 "p99": float(percentiles[4]),
             },
+            "histogram": histogram,
             "num_simulations": int(N),
             "requested_simulations": int(N_requested),
             "random_seed": seed,

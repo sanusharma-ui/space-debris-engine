@@ -119,6 +119,8 @@ class RK45Solver:
                 scale = self.atol + self.rtol * np.maximum(np.abs(y0), np.abs(y_high))
                 # RMS error norm
                 err_ratio = np.sqrt(np.mean((np.abs(err_vec) / scale) ** 2))
+                if not np.isfinite(err_ratio):
+                    raise RuntimeError("RK45 produced a non-finite error estimate")
                 if err_ratio <= 1.0:
                     # accept step
                     y_next = y_high
@@ -148,19 +150,8 @@ class RK45Solver:
                         factor = 0.9 * (1.0 / err_ratio) ** 0.25
                     h_new = h * max(0.1, factor)
                     if h_new < self.dt_min:
-                        # cannot reduce further, accept to avoid stuck
-                        y_next = y_high
-                        r_next = y_next[0:3]
-                        v_next = y_next[3:6]
-                        try:
-                            new_state = type(s)(r_next, v_next)
-                        except Exception:
-                            new_state = _StateLike(r_next, v_next)
-                        s = new_state
-                        t += h
-                        success = True
-                        self._record_step(h, err_ratio, accepted=True)
-                        h = self.dt_min  # for next
+                        self._record_step(h, err_ratio, accepted=False)
+                        raise RuntimeError("RK45 cannot satisfy tolerance at minimum step size")
                     else:
                         self._record_step(h, err_ratio, accepted=False)
                         h = max(self.dt_min, h_new)

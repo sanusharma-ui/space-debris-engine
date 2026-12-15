@@ -41,7 +41,7 @@ class J2Perturbation(ForceModel):
             return np.zeros(3, dtype=float)
         z_r = r[2] / norm
         z2_r2 = z_r * z_r
-        factor = -(3.0 / 2.0) * J2 * (GM * RE**2 / norm**5)
+        factor = (3.0 / 2.0) * J2 * (GM * RE**2 / norm**5)
         return factor * np.array(
             [
                 r[0] * (5.0 * z2_r2 - 1.0),
@@ -61,7 +61,7 @@ class J3Perturbation(ForceModel):
         x, y, z = r
         zr = z / norm
         zr2 = zr * zr
-        factor = -0.5 * J3 * GM * RE**3 / norm**7
+        factor = 0.5 * J3 * GM * RE**3 / norm**6
         ax = factor * x * (5.0 * zr * (7.0 * zr2 - 3.0))
         ay = factor * y * (5.0 * zr * (7.0 * zr2 - 3.0))
         az = factor * norm * (3.0 - 30.0 * zr2 + 35.0 * zr2 * zr2)
@@ -77,11 +77,11 @@ class J4Perturbation(ForceModel):
         x, y, z = r
         zr = z / norm
         zr2 = zr * zr
-        factor = (5.0 / 8.0) * J4 * GM * RE**4 / norm**9
-        common = 35.0 * zr2 * zr2 - 30.0 * zr2 + 3.0
+        factor = (5.0 / 8.0) * J4 * GM * RE**4 / norm**7
+        common = 63.0 * zr2 * zr2 - 42.0 * zr2 + 3.0
         ax = factor * x * common
         ay = factor * y * common
-        az = factor * z * (35.0 * zr2 * zr2 - 42.0 * zr2 + 9.0)
+        az = factor * z * (63.0 * zr2 * zr2 - 70.0 * zr2 + 15.0)
         return np.array([ax, ay, az], dtype=float)
 
 
