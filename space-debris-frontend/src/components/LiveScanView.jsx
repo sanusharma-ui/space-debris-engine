@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  Download,
   Loader2,
   Radar,
   RefreshCw,
@@ -20,6 +21,7 @@ import { OrbitCanvas3D } from "./OrbitCanvas3D";
 import { BPlaneBullseye } from "./BPlaneBullseye";
 import { InfoTip } from "./InfoTip";
 import {
+  api,
   formatDistance,
   formatDuration,
   formatProbability,
@@ -65,6 +67,7 @@ export function LiveScanView({
   loading,
   error,
   catalogMeta,
+  apiBase,
   plainMode = false,
   onRunScan,
   onInspectInWorkbench,
@@ -76,6 +79,7 @@ export function LiveScanView({
   const [showFilters, setShowFilters] = useState(false);
   const [selectedDebrisId, setSelectedDebrisId] = useState(null);
   const [showAllCandidates, setShowAllCandidates] = useState(false);
+  const [cdmExported, setCdmExported] = useState(false);
 
   const featuredTargets = catalogMeta?.featured_targets || DEFAULT_FEATURED;
   const groupCatalog = catalogMeta?.groups || {};
@@ -117,6 +121,40 @@ export function LiveScanView({
   const closest = conjunctions[0] || null;
   const topConfirmation = confirmations[0] || null;
   const threat = summary?.threat_level || "NOMINAL";
+
+  const handleExportCdm = async () => {
+    const primary = topConfirmation || closest;
+    if (!primary) return;
+    try {
+      const res = await api.exportCdm(
+        {
+          object1_name: target?.name || "SATELLITE",
+          object1_norad: target?.norad_id || null,
+          object2_name: primary.debris_id || "DEBRIS",
+          object2_norad: primary.norad_id || null,
+          tca_utc: closest?.tca_utc || scanData?.meta?.timestamp_utc || new Date().toISOString(),
+          miss_distance_m: Number(primary.miss_distance ?? 0),
+          relative_speed_ms: primary.relative_velocity ?? null,
+          miss_rtn_m: primary.miss_rtn_m || null,
+          collision_probability: primary.collision_probability ?? primary.probability ?? null,
+          avoidance: avoidance?.verified ? avoidance : null,
+        },
+        apiBase,
+      );
+      const blob = new Blob([res.kvn], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename || "conjunction_cdm.txt";
+      a.click();
+      URL.revokeObjectURL(url);
+      navigator.clipboard?.writeText?.(res.kvn).catch(() => {});
+      setCdmExported(true);
+      setTimeout(() => setCdmExported(false), 2500);
+    } catch {
+      // ignore export error
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -539,20 +577,39 @@ export function LiveScanView({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  onInspectInWorkbench?.({
-                    targetNoradId: target?.norad_id,
-                    debrisNoradId: avoidance.target_norad_id,
-                    debrisName: avoidance.target_debris_id,
-                  })
-                }
-                className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-zinc-900 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
-              >
-                Tune Burn &amp; Run Monte Carlo in Workbench
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </button>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={handleExportCdm}
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-zinc-950 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
+                >
+                  {cdmExported ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                      CDM Downloaded
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-3.5 w-3.5" />
+                      Export CCSDS CDM
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onInspectInWorkbench?.({
+                      targetNoradId: target?.norad_id,
+                      debrisNoradId: avoidance.target_norad_id,
+                      debrisName: avoidance.target_debris_id,
+                    })
+                  }
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-zinc-900 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
+                >
+                  Workbench
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">

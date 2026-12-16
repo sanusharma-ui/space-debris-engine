@@ -302,3 +302,115 @@ def optimize_avoidance_maneuver(
         },
         "rationale": rationale,
     }
+
+
+def compute_burn_trade_space(
+    satellite: Entity,
+    debris: Entity,
+    duration: float,
+    delta_v_ms: float = 0.5,
+    n_points: int = 6,
+    dt: Optional[float] = None,
+    enable_drag: bool = True,
+    drag_density_scale: float = 1.0,
+) -> Dict[str, Any]:
+    """
+    NASA CARA Burn Lead-Time Trade-Space Sweep.
+
+    Sweeps burn execution times from t=0 up to shortly before nominal TCA,
+    evaluating Prograde (+T), Retrograde (-T), Radial-Out (+R), and Normal (+N)
+    via actual Engine-2 RK45 propagation to reveal how firing earlier multiplies
+    achieved miss distance for the same delta-v budget.
+    """
+    from src.engine.engine2 import Engine2
+
+    duration = float(duration)
+    delta_v_ms = float(delta_v_ms)
+    n_points = max(3, min(10, int(n_points)))
+
+    if dt is None:
+        dt = max(2.0, min(10.0, duration / 100.0))
+
+    engine2 = Engine2(
+        dt=float(dt),
+        adaptive_threshold=float(getattr(settings, "CONFIRM_ESCALATION_THRESHOLD", 5000.0)),
+        enable_drag=enable_drag,
+        drag_density_scale=drag_density_scale,
+    )
+
+    epoch0 = (
+        getattr(satellite, "epoch_utc", None)
+        or getattr(debris, "epoch_utc", None)
+        or datetime.now(timezone.utc)
+    )
+    if epoch0.tzinfo is None:
+        epoch0 = epoch0.replace(tzinfo=timezone.utc)
+    else:
+        epoch0 = epoch0.astimezone(timezone.utc)
+
+    # 1. Baseline nominal Engine-2 run to find nominal TCA
+    nom = engine2.run(satellite, debris, duration=duration, use_engine1_escalation=False)
+    nom_tca = float(nom["closest_time"])
+    nom_miss = float(nom["miss_distance"])
+
+    # Sweep burn times across [0, 0.85 * nom_tca]
+    max_burn_t = max(0.0, min(duration - 15.0, nom_tca * 0.85))
+    if max_burn_t <= 5.0:
+        burn_times = [0.0]
+    else:
+        burn_times = [float(x) for x in np.linspace(0.0, max_burn_t, n_points)]
+
+    test_axes = (
+        ("prograde", "+T", np.array([0.0, 1.0, 0.0])),
+        ("retrograde", "-T", np.array([0.0, -1.0, 0.0])),
+        ("radial", "+R", np.array([1.0, 0.0, 0.0])),
+        ("normal", "+N", np.array([0.0, 0.0, 1.0])),
+    )
+
+    points: List[Dict[str, Any]] = []
+    best_point: Optional[Dict[str, Any]] = None
+
+    for bt in burn_times:
+        sat_b, deb_b, burn_epoch = _propagate_to_burn_epoch(engine2, satellite, debris, bt, epoch0)
+        rem_dur = max(10.0, duration - bt)
+        er, et, en = rtn_frame_basis(sat_b.position, sat_b.velocity)
+        R_rtn2eci = np.column_stack((er, et, en))
+
+        row: Dict[str, Any] = {
+            "burn_time_s": round(bt, 1),
+            "lead_time_before_tca_s": round(max(0.0, nom_tca - bt), 1),
+        }
+
+        row_best_axis = "+T"
+        row_best_miss = nom_miss
+
+        for key, axis_code, u_rtn in test_axes:
+            dv_eci = (R_rtn2eci @ u_rtn) * delta_v_ms
+            sat_m = _clone_entity_with_state(sat_b, sat_b.position, sat_b.velocity + dv_eci, burn_epoch)
+            res = engine2.run(sat_m, deb_b, duration=rem_dur, use_engine1_escalation=False)
+            m_val = float(res["miss_distance"])
+            row[f"{key}_miss_m"] = round(m_val, 2)
+            row[f"{key}_gain_m"] = round(m_val - nom_miss, 2)
+            if m_val > row_best_miss:
+                row_best_miss = m_val
+                row_best_axis = axis_code
+
+        row["best_axis"] = row_best_axis
+        row["best_miss_m"] = round(row_best_miss, 2)
+        row["best_gain_m"] = round(row_best_miss - nom_miss, 2)
+        points.append(row)
+
+        if best_point is None or row["best_miss_m"] > best_point["best_miss_m"]:
+            best_point = row
+
+    # Sort by lead_time_before_tca ascending so chart X-axis reads naturally left-to-right
+    points.sort(key=lambda r: r["lead_time_before_tca_s"])
+
+    return {
+        "delta_v_ms": float(delta_v_ms),
+        "duration_s": float(duration),
+        "nominal_tca_s": round(nom_tca, 2),
+        "nominal_miss_m": round(nom_miss, 2),
+        "optimal_point": best_point,
+        "points": points,
+    }

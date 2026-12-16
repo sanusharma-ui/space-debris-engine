@@ -10,6 +10,7 @@ import {
   Radar,
   RefreshCw,
   Satellite,
+  Search,
   Settings,
   Sun,
 } from "lucide-react";
@@ -17,6 +18,7 @@ import {
 import { api, getApiBase, setApiBase } from "./lib/api";
 import { MobileNavDrawer } from "./components/MobileNavDrawer";
 import { MissionGuideDialog } from "./components/MissionGuideDialog";
+import { CommandPalette } from "./components/CommandPalette";
 import { LiveScanView } from "./components/LiveScanView";
 import { DeepSpaceView } from "./components/DeepSpaceView";
 import { SpaceEventsView } from "./components/SpaceEventsView";
@@ -50,6 +52,7 @@ export default function App() {
   const [plainMode, setPlainMode] = useState(false);
   const drawerRef = useRef(null);
   const guideRef = useRef(null);
+  const paletteRef = useRef(null);
 
   const checkHealthAndBootstrap = useCallback(
     async (base) => {
@@ -270,6 +273,20 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-[#09090b] text-zinc-100">
+        {/* Global Ctrl+K / Cmd+K Mission Command Palette */}
+        <CommandPalette
+          ref={paletteRef}
+          plainMode={plainMode}
+          onNavigate={(view) => setActiveView(view)}
+          onQuickScan={(noradId) => {
+            setActiveView("live-scan");
+            handleRunLiveScan({ target_norad_id: noradId, force_refresh: true });
+          }}
+          onRefreshFeeds={() => handleRefreshSpaceOverview(true)}
+          onTogglePlainMode={setPlainMode}
+          onOpenGuide={() => guideRef.current?.open()}
+        />
+
         {/* Native <dialog> Mission Guide & Plain-English Glossary */}
         <MissionGuideDialog
           ref={guideRef}
@@ -340,6 +357,19 @@ export default function App() {
 
                 <button
                   type="button"
+                  onClick={() => paletteRef.current?.open()}
+                  aria-label="Open command palette"
+                  className="inline-flex h-8 items-center gap-2 rounded-md border border-white/10 bg-zinc-900 px-2.5 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  <span className="hidden md:inline">Search…</span>
+                  <kbd className="hidden rounded border border-white/10 bg-zinc-950 px-1 py-0.5 font-mono text-[10px] text-zinc-500 sm:inline">
+                    ⌘K
+                  </kbd>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => guideRef.current?.open()}
                   aria-label="Open Space Lab guide and plain-English glossary"
                   className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition ${
@@ -396,6 +426,7 @@ export default function App() {
                       loading={scanLoading}
                       error={scanError}
                       catalogMeta={catalogMeta}
+                      apiBase={apiBase}
                       plainMode={plainMode}
                       onRunScan={handleRunLiveScan}
                       onInspectInWorkbench={handleInspectInWorkbench}
@@ -420,6 +451,7 @@ export default function App() {
                     <SpaceEventsView
                       weather={spaceOverview?.weather}
                       eventsData={spaceOverview?.events}
+                      apiBase={apiBase}
                       loading={spaceLoading}
                       plainMode={plainMode}
                       onRefresh={() => handleRefreshSpaceOverview(true)}

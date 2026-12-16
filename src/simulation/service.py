@@ -10,7 +10,7 @@ from src.config.settings import clamp_lookahead
 from src.engine.engine1 import Engine1
 from src.engine.engine2 import Engine2
 from src.engine.risk_filter import shortlist
-from src.physics.avoidance import optimize_avoidance_maneuver
+from src.physics.avoidance import compute_burn_trade_space, optimize_avoidance_maneuver
 from src.physics.entity import Entity
 from src.propagation.sgp4_propagator import (
     orbital_elements_from_state,
@@ -653,6 +653,41 @@ def run_avoidance_from_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     plan["target_debris_id"] = getattr(chosen, "name", "debris")
     plan["target_norad_id"] = getattr(chosen, "norad_id", None)
     return plan
+
+
+def run_trade_space_from_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+    lookahead = clamp_lookahead(float(payload.get("lookahead", 900.0)))
+    delta_v_ms = float(payload.get("delta_v_ms", 0.5))
+    n_points = int(payload.get("n_points", 6))
+
+    use_tle = ("satellite_tle" in payload)
+    if use_tle:
+        satellite, debris_list = _build_entities_from_tle(payload)
+    else:
+        satellite, debris_list = _build_entities_from_manual(payload)
+
+    if not debris_list:
+        raise ValueError("At least one debris object is required for trade-space analysis")
+
+    chosen = debris_list[0]
+    target_name = payload.get("debris_id")
+    if target_name:
+        for d in debris_list:
+            if getattr(d, "name", None) == target_name:
+                chosen = d
+                break
+
+    ts = compute_burn_trade_space(
+        satellite=_as_entity(satellite),
+        debris=_as_entity(chosen),
+        duration=lookahead,
+        delta_v_ms=delta_v_ms,
+        n_points=n_points,
+        enable_drag=bool(payload.get("enable_drag", True)),
+    )
+    ts["target_debris_id"] = getattr(chosen, "name", "debris")
+    ts["target_norad_id"] = getattr(chosen, "norad_id", None)
+    return ts
 
 
 def run_monte_carlo_from_payload(payload: Dict[str, Any]) -> Dict[str, Any]:

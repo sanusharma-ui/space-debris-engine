@@ -23,6 +23,7 @@ import {
 
 import { formatCountdown } from "../lib/api";
 import { InfoTip } from "./InfoTip";
+import { CongestionAnalyzer } from "./CongestionAnalyzer";
 
 function kpBarColor(kp) {
   if (kp >= 6) return "#f43f5e";
@@ -31,7 +32,7 @@ function kpBarColor(kp) {
   return "#52525b";
 }
 
-export function SpaceEventsView({ weather, eventsData, loading, plainMode = false, onRefresh }) {
+export function SpaceEventsView({ weather, eventsData, apiBase, loading, plainMode = false, onRefresh }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -223,6 +224,13 @@ export function SpaceEventsView({ weather, eventsData, loading, plainMode = fals
           </div>
         </div>
       </section>
+
+      {/* NASA ODPO LEO Congestion & Kessler Shell Analyzer + Decay Calculator */}
+      <CongestionAnalyzer
+        apiBase={apiBase}
+        liveDragScale={drag?.drag_density_scale ?? 1.0}
+        plainMode={plainMode}
+      />
 
       {/* Upcoming Rocket Launches + Space Events */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">

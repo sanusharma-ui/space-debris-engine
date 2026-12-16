@@ -3,6 +3,10 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  LineChart,
+  Line,
+  CartesianGrid,
+  Legend,
   XAxis,
   YAxis,
   Tooltip,
@@ -15,6 +19,7 @@ import {
   Dice5,
   Loader2,
   Send,
+  TrendingUp,
 } from "lucide-react";
 
 import { api, formatDistance, formatProbability } from "../lib/api";
@@ -22,6 +27,7 @@ import { BPlaneBullseye } from "./BPlaneBullseye";
 
 const TABS = [
   { id: "avoidance", label: "Avoidance Optimizer", icon: Compass },
+  { id: "tradespace", label: "Burn Trade-Space", icon: TrendingUp },
   { id: "montecarlo", label: "Monte Carlo Lab", icon: Dice5 },
   { id: "assistant", label: "Mission AI", icon: Bot },
 ];
@@ -46,6 +52,12 @@ export function WorkbenchView({
   const [avLoading, setAvLoading] = useState(false);
   const [avError, setAvError] = useState("");
   const [avResult, setAvResult] = useState(null);
+
+  // Trade-Space controls
+  const [tsPoints, setTsPoints] = useState(6);
+  const [tsLoading, setTsLoading] = useState(false);
+  const [tsError, setTsError] = useState("");
+  const [tsResult, setTsResult] = useState(null);
 
   // Monte Carlo controls
   const [mcSamples, setMcSamples] = useState(80);
@@ -102,6 +114,28 @@ export function WorkbenchView({
       setAvError(err.message || "Avoidance optimization failed");
     } finally {
       setAvLoading(false);
+    }
+  };
+
+  const handleRunTradeSpace = async () => {
+    setTsLoading(true);
+    setTsError("");
+    try {
+      const base = await buildBasePayload();
+      const res = await api.runTradeSpace(
+        {
+          ...base,
+          lookahead: Number(lookahead),
+          delta_v_ms: Number(deltaV),
+          n_points: Number(tsPoints),
+        },
+        apiBase,
+      );
+      setTsResult(res);
+    } catch (err) {
+      setTsError(err.message || "Trade-space sweep failed");
+    } finally {
+      setTsLoading(false);
     }
   };
 
@@ -444,7 +478,128 @@ export function WorkbenchView({
           </div>
         </div>
 
-        {/* TAB 2: MONTE CARLO LAB */}
+        {/* TAB 2: NASA CARA BURN TRADE-SPACE */}
+        <div
+          role="tabpanel"
+          aria-labelledby="wb-tab-tradespace"
+          hidden={activeTab !== "tradespace"}
+        >
+          <div className="mt-4 space-y-4">
+            <div className="rounded-xl border border-white/8 bg-[#111114] p-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] uppercase tracking-wider text-zinc-500">
+                    Fixed Δv Budget (m/s)
+                  </span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0.05"
+                    max="25"
+                    value={deltaV}
+                    onChange={(e) => setDeltaV(e.target.value)}
+                    className="h-9 rounded-lg border border-white/10 bg-zinc-950 px-3 font-mono text-xs text-zinc-100 focus:border-sky-400/60 focus:outline-none"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] uppercase tracking-wider text-zinc-500">
+                    Sweep Samples
+                  </span>
+                  <input
+                    type="number"
+                    min="3"
+                    max="10"
+                    value={tsPoints}
+                    onChange={(e) => setTsPoints(e.target.value)}
+                    className="h-9 rounded-lg border border-white/10 bg-zinc-950 px-3 font-mono text-xs text-zinc-100 focus:border-sky-400/60 focus:outline-none"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={handleRunTradeSpace}
+                  disabled={tsLoading}
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-zinc-50 px-4 text-xs font-medium text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-60"
+                >
+                  {tsLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <TrendingUp className="h-3.5 w-3.5" />
+                  )}
+                  Run Lead-Time Sweep
+                </button>
+              </div>
+            </div>
+
+            {tsError && (
+              <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3.5 text-xs text-rose-200">
+                {tsError}
+              </div>
+            )}
+
+            {tsResult && (
+              <div className="space-y-4 rounded-xl border border-white/8 bg-[#111114] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-medium text-emerald-400">
+                      NASA CARA Lead-Time Trade-Space · Δv = {tsResult.delta_v_ms} m/s
+                    </div>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      Nominal miss {formatDistance(tsResult.nominal_miss_m)} at T+{tsResult.nominal_tca_s}s → Optimal{" "}
+                      <strong className="font-mono text-zinc-100">
+                        {tsResult.optimal_point?.best_axis}
+                      </strong>{" "}
+                      burn {tsResult.optimal_point?.lead_time_before_tca_s}s before TCA yields{" "}
+                      <strong className="font-mono text-emerald-300">
+                        {formatDistance(tsResult.optimal_point?.best_miss_m)}
+                      </strong>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="h-[260px] w-full rounded-lg border border-white/8 bg-zinc-950/75 p-3">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={tsResult.points || []} margin={{ top: 10, right: 16, left: 0, bottom: 8 }}>
+                      <CartesianGrid stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" />
+                      <XAxis
+                        dataKey="lead_time_before_tca_s"
+                        tick={{ fill: "#71717a", fontSize: 10 }}
+                        tickFormatter={(v) => `${Math.round(v)}s`}
+                        axisLine={{ stroke: "rgba(255,255,255,0.08)" }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tick={{ fill: "#71717a", fontSize: 10 }}
+                        tickFormatter={(v) => `${Math.round(v)}m`}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#141418",
+                          border: "1px solid rgba(255,255,255,0.12)",
+                          borderRadius: "8px",
+                          fontSize: "11px",
+                          color: "#f4f4f5",
+                        }}
+                        labelFormatter={(v) => `Burn ${v}s before TCA`}
+                        formatter={(v) => formatDistance(v)}
+                      />
+                      <Legend wrapperStyle={{ fontSize: "11px" }} />
+                      <Line type="monotone" dataKey="prograde_miss_m" name="Prograde (+T)" stroke="#38bdf8" strokeWidth={2} dot={{ r: 3 }} />
+                      <Line type="monotone" dataKey="retrograde_miss_m" name="Retrograde (-T)" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
+                      <Line type="monotone" dataKey="radial_miss_m" name="Radial (+R)" stroke="#f59e0b" strokeWidth={1.8} dot={{ r: 3 }} />
+                      <Line type="monotone" dataKey="normal_miss_m" name="Normal (+N)" stroke="#a1a1aa" strokeWidth={1.6} dot={{ r: 3 }} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* TAB 3: MONTE CARLO LAB */}
         <div
           role="tabpanel"
           aria-labelledby="wb-tab-montecarlo"

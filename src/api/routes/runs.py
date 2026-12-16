@@ -12,11 +12,13 @@ from src.data.live_catalog import (
     LIVE_DEBRIS_GROUPS,
     fetch_live_target_tle,
 )
+from src.physics.cdm import format_ccsds_cdm_kvn
 from src.simulation.service import (
     run_avoidance_from_payload,
     run_from_payload,
     run_live_scan,
     run_monte_carlo_from_payload,
+    run_trade_space_from_payload,
 )
 
 router = APIRouter()
@@ -111,6 +113,38 @@ class AvoidanceRequest(BaseModel):
     # Live NORAD shortcut (automatically fetches fresh TLEs)
     satellite_norad_id: Optional[int] = Field(default=None, gt=0)
     debris_norad_id: Optional[int] = Field(default=None, gt=0)
+
+
+class TradeSpaceRequest(BaseModel):
+    lookahead: float = Field(default=900.0, gt=0, le=14400.0, allow_inf_nan=False)
+    delta_v_ms: float = Field(default=0.5, gt=0, le=50.0, allow_inf_nan=False)
+    n_points: int = Field(default=6, ge=3, le=10)
+    enable_drag: bool = True
+    debris_id: Optional[str] = None
+
+    sat_pos: Optional[Vec3] = None
+    sat_vel: Optional[Vec3] = None
+    debris_states: Optional[List[DebrisState]] = None
+
+    satellite_tle: Optional[TLEObj] = None
+    debris_tles: Optional[List[TLEObj]] = None
+    epoch_utc: Optional[str] = None
+
+    satellite_norad_id: Optional[int] = Field(default=None, gt=0)
+    debris_norad_id: Optional[int] = Field(default=None, gt=0)
+
+
+class CdmExportRequest(BaseModel):
+    object1_name: str = "ISS (ZARYA)"
+    object1_norad: Optional[int] = 25544
+    object2_name: str = "DEBRIS"
+    object2_norad: Optional[int] = None
+    tca_utc: str
+    miss_distance_m: float
+    relative_speed_ms: Optional[float] = None
+    miss_rtn_m: Optional[Dict[str, float]] = None
+    collision_probability: Optional[float] = None
+    avoidance: Optional[Dict[str, Any]] = None
 
 
 class MonteCarloRequest(BaseModel):
@@ -341,6 +375,44 @@ def avoidance(req: AvoidanceRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc))
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
+
+
+@router.post("/trade-space")
+def burn_trade_space(req: TradeSpaceRequest) -> Dict[str, Any]:
+    """
+    Sweep burn lead times prior to TCA using Engine-2 RK45 propagation to compare
+    Prograde (+T), Retrograde (-T), Radial (+R), and Normal (+N) effectiveness.
+    """
+    payload = _normalize_payload(req.model_dump(mode="json"))
+    try:
+        payload = _attach_live_norads_if_requested(payload)
+        return run_trade_space_from_payload(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+
+@router.post("/cdm")
+def export_cdm(req: CdmExportRequest) -> Dict[str, Any]:
+    """Generate a CCSDS 508.0-B-1 Conjunction Data Message (KVN text format)."""
+    kvn = format_ccsds_cdm_kvn(
+        object1_name=req.object1_name,
+        object1_norad=req.object1_norad,
+        object2_name=req.object2_name,
+        object2_norad=req.object2_norad,
+        tca_utc=req.tca_utc,
+        miss_distance_m=req.miss_distance_m,
+        relative_speed_ms=req.relative_speed_ms,
+        miss_rtn_m=req.miss_rtn_m,
+        collision_probability=req.collision_probability,
+        avoidance=req.avoidance,
+    )
+    return {
+        "format": "CCSDS-CDM-1.0-KVN",
+        "filename": f"CDM_{req.object1_norad or 'SAT'}_{req.object2_norad or 'DEB'}.txt",
+        "kvn": kvn,
+    }
 
 
 @router.post("/monte-carlo")

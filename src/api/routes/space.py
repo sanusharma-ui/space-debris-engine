@@ -4,6 +4,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, HTTPException, Query
 
+from src.space.congestion import analyze_leo_congestion, estimate_orbital_lifetime
 from src.space.dsn import fetch_dsn_live
 from src.space.events import (
     fetch_all_space_events,
@@ -161,6 +162,41 @@ def overhead_passes(
 @router.get("/passes/cities")
 def pass_preset_cities() -> Dict[str, Any]:
     return {"cities": PRESET_CITIES}
+
+
+@router.get("/congestion")
+def leo_congestion(
+    force_refresh: bool = Query(default=False),
+    max_points: int = Query(default=420, ge=50, le=1000),
+) -> Dict[str, Any]:
+    """
+    NASA ODPO-style LEO Orbital Congestion & Kessler Shell analysis across live
+    CelesTrak debris clouds (Altitude vs. Inclination scatter + 50 km shell histogram).
+    """
+    try:
+        return analyze_leo_congestion(
+            force_refresh=force_refresh,
+            max_scatter_points=max_points,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"LEO congestion analysis failed: {exc}")
+
+
+@router.get("/decay")
+def orbital_decay_estimator(
+    altitude_km: float = Query(default=420.0, ge=120.0, le=1200.0),
+    ballistic_coeff: float = Query(default=50.0, ge=1.0, le=2000.0),
+    drag_density_scale: float = Query(default=1.0, ge=0.25, le=6.0),
+) -> Dict[str, Any]:
+    """
+    Physics-based LEO circular orbital decay lifetime estimator scaled by
+    thermospheric space weather density.
+    """
+    return estimate_orbital_lifetime(
+        altitude_km=altitude_km,
+        ballistic_coeff=ballistic_coeff,
+        drag_density_scale=drag_density_scale,
+    )
 
 
 @router.get("/orrery")

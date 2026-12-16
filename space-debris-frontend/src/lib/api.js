@@ -62,6 +62,10 @@ export const api = {
     requestJson("/simulate/live-scan", { method: "POST", body: options, baseUrl }),
   runAvoidance: (payload, baseUrl) =>
     requestJson("/simulate/avoidance", { method: "POST", body: payload, baseUrl }),
+  runTradeSpace: (payload, baseUrl) =>
+    requestJson("/simulate/trade-space", { method: "POST", body: payload, baseUrl }),
+  exportCdm: (payload, baseUrl) =>
+    requestJson("/simulate/cdm", { method: "POST", body: payload, baseUrl }),
   runMonteCarlo: (payload, baseUrl) =>
     requestJson("/simulate/monte-carlo", { method: "POST", body: payload, baseUrl }),
   runSimulation: (payload, baseUrl) =>
@@ -84,6 +88,16 @@ export const api = {
       epochUtc ? `/space/orrery?epoch_utc=${encodeURIComponent(epochUtc)}` : "/space/orrery",
       { baseUrl },
     ),
+  getLeoCongestion: (forceRefresh = false, baseUrl) =>
+    requestJson(`/space/congestion?force_refresh=${forceRefresh ? "true" : "false"}`, { baseUrl }),
+  getOrbitalDecay: ({ altitude_km = 420, ballistic_coeff = 50, drag_density_scale = 1.0 } = {}, baseUrl) => {
+    const qs = new URLSearchParams({
+      altitude_km: String(altitude_km),
+      ballistic_coeff: String(ballistic_coeff),
+      drag_density_scale: String(drag_density_scale),
+    });
+    return requestJson(`/space/decay?${qs.toString()}`, { baseUrl });
+  },
   getOverheadPasses: (
     { lat = 28.6139, lon = 77.209, norad_id = 25544, hours = 48, min_elevation = 10 } = {},
     baseUrl,

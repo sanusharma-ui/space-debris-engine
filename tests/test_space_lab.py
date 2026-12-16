@@ -322,3 +322,75 @@ def test_solar_system_orrery_and_sub_solar_endpoint():
     ss = body["sub_solar_earth"]
     assert -23.6 <= ss["latitude_deg"] <= 23.6
     assert -180.0 <= ss["longitude_deg"] <= 180.0
+
+
+def test_orbital_decay_and_leo_congestion_endpoints(monkeypatch):
+    import src.space.congestion as cong_mod
+
+    client = TestClient(app)
+    quiet = client.get("/space/decay?altitude_km=400&ballistic_coeff=50&drag_density_scale=1.0").json()
+    storm = client.get("/space/decay?altitude_km=400&ballistic_coeff=50&drag_density_scale=2.5").json()
+    high = client.get("/space/decay?altitude_km=750&ballistic_coeff=50&drag_density_scale=1.0").json()
+
+    assert quiet["lifetime_days"] > storm["lifetime_days"] > 0
+    assert high["lifetime_years"] > quiet["lifetime_years"]
+
+    fake_records = [
+        {"norad_id": 25544, "name": "ISS", "source_group": "stations", "perigee_alt_km": 415.0, "apogee_alt_km": 422.0, "inclination_deg": 51.64, "eccentricity": 0.0005},
+        {"norad_id": 49863, "name": "COSMOS 1408 DEB", "source_group": "cosmos-1408-debris", "perigee_alt_km": 470.0, "apogee_alt_km": 500.0, "inclination_deg": 82.5, "eccentricity": 0.002},
+        {"norad_id": 31114, "name": "FENGYUN 1C DEB", "source_group": "1999-025", "perigee_alt_km": 810.0, "apogee_alt_km": 860.0, "inclination_deg": 98.9, "eccentricity": 0.004},
+    ]
+    monkeypatch.setattr(
+        cong_mod,
+        "fetch_live_group",
+        lambda g, **kw: ([r for r in fake_records if r["source_group"] == g], {"group": g}),
+    )
+
+    resp = client.get("/space/congestion")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total_leo_objects"] == 3
+    assert len(body["scatter_points"]) == 3
+    assert body["peak_shell"]["count"] >= 1
+
+
+def test_trade_space_and_ccsds_cdm_endpoints():
+    client = TestClient(app)
+    preset = client.get("/simulate/presets/manual-leo").json()
+
+    ts_resp = client.post(
+        "/simulate/trade-space",
+        json={
+            "sat_pos": preset["sat_pos"],
+            "sat_vel": preset["sat_vel"],
+            "debris_states": preset["debris_states"],
+            "lookahead": 300.0,
+            "delta_v_ms": 0.5,
+            "n_points": 4,
+            "enable_drag": False,
+        },
+    )
+    assert ts_resp.status_code == 200
+    ts = ts_resp.json()
+    assert len(ts["points"]) >= 3
+    assert ts["optimal_point"]["best_miss_m"] > ts["nominal_miss_m"]
+
+    cdm_resp = client.post(
+        "/simulate/cdm",
+        json={
+            "object1_name": "ISS (ZARYA)",
+            "object1_norad": 25544,
+            "object2_name": "COSMOS 1408 DEB",
+            "object2_norad": 49863,
+            "tca_utc": "2026-12-16T20:00:00Z",
+            "miss_distance_m": 412.5,
+            "relative_speed_ms": 13450.2,
+            "miss_rtn_m": {"radial": 120.0, "along_track": -380.0, "cross_track": 95.0},
+            "collision_probability": 2.4e-5,
+        },
+    )
+    assert cdm_resp.status_code == 200
+    kvn = cdm_resp.json()["kvn"]
+    assert "CCSDS_CDM_VERS = 1.0" in kvn
+    assert "MISS_DISTANCE = 412.500 [m]" in kvn
+    assert "OBJECT_NAME = COSMOS 1408 DEB" in kvn
