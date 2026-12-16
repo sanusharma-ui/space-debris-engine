@@ -304,3 +304,21 @@ def test_overhead_pass_predictor_computes_real_iss_passes(monkeypatch):
     assert first["max_elevation_deg"] >= 10.0
     assert first["visibility"] in {"VISIBLE", "DAYLIGHT", "ECLIPSED"}
     assert len(first["sky_arc"]) >= 2
+
+
+def test_solar_system_orrery_and_sub_solar_endpoint():
+    client = TestClient(app)
+    resp = client.get("/space/orrery")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["planets"]) == 8
+    earth = next(p for p in body["planets"] if p["id"] == "earth")
+    assert 0.98 < earth["sun_distance_au"] < 1.02
+    assert earth["earth_distance_au"] == 0.0
+
+    sc_ids = {s["id"] for s in body["spacecraft"]}
+    assert {"voyager-1", "voyager-2", "new-horizons", "jwst", "parker-solar-probe"} <= sc_ids
+
+    ss = body["sub_solar_earth"]
+    assert -23.6 <= ss["latitude_deg"] <= 23.6
+    assert -180.0 <= ss["longitude_deg"] <= 180.0

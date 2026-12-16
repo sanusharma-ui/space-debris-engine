@@ -315,6 +315,16 @@
   border-block-end: 2px solid #f4f4f5;
 }
 
+/* Native modal dialog scroll containment (modern-web-guidance: dialog) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 /* =====================================================================
    Native <dialog> Swipe-Snap Navigation Drawer
    (modern-web-guidance: navigation-drawer)

@@ -18,6 +18,7 @@ import {
 
 import { OrbitCanvas3D } from "./OrbitCanvas3D";
 import { BPlaneBullseye } from "./BPlaneBullseye";
+import { InfoTip } from "./InfoTip";
 import {
   formatDistance,
   formatDuration,
@@ -64,6 +65,7 @@ export function LiveScanView({
   loading,
   error,
   catalogMeta,
+  plainMode = false,
   onRunScan,
   onInspectInWorkbench,
 }) {
@@ -318,11 +320,22 @@ export function LiveScanView({
         </div>
       )}
 
+      {/* Plain-English Summary Card (shown cleanly when Explain Mode is enabled) */}
+      {plainMode && scanData && (
+        <div className="rounded-xl border border-sky-400/20 bg-sky-500/[0.05] px-4 py-3 text-xs leading-relaxed text-zinc-200">
+          <strong className="font-semibold text-sky-300">Plain-English Takeaway: </strong>
+          {threat === "NOMINAL"
+            ? `${target?.name || "Your spacecraft"} is flying safely right now. Out of ${summary?.screened_objects ?? conjunctions.length} nearby tracked debris pieces, the closest passes ${formatDistance(topConfirmation?.miss_distance ?? closest?.miss_distance)} away — well outside the 1 km danger zone.`
+            : `Heads up: ${topConfirmation?.debris_id || closest?.debris_id} passes within ${formatDistance(topConfirmation?.miss_distance ?? closest?.miss_distance)} of ${target?.name || "the satellite"}. Our physics engine recommends a ${avoidance?.recommended?.label || "verified"} thruster burn to widen the safety margin.`}
+        </div>
+      )}
+
       {/* KPI Metrics Grid */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
           {
             label: "Closest Approach",
+            tip: "The smallest predicted distance between your target satellite and any tracked debris piece during the scan window.",
             value: topConfirmation
               ? formatDistance(topConfirmation.miss_distance)
               : closest
@@ -337,6 +350,7 @@ export function LiveScanView({
           },
           {
             label: "Peak Collision Prob.",
+            tip: "Estimated chance of impact accounting for orbit uncertainty (Chan 2D B-plane model). Above 1e-4 (1 in 10,000) typically warrants closer review.",
             value: topConfirmation?.collision_probability != null
               ? formatProbability(topConfirmation.collision_probability)
               : summary
@@ -349,6 +363,7 @@ export function LiveScanView({
           },
           {
             label: target ? `${target.name}` : "Target Telemetry",
+            tip: "Current live altitude above Earth, orbital velocity, and geographic latitude/longitude directly beneath the spacecraft.",
             value: target?.orbital_elements
               ? `${target.orbital_elements.altitude_km.toFixed(1)} km`
               : "—",
@@ -359,6 +374,7 @@ export function LiveScanView({
           },
           {
             label: "Assessment Status",
+            tip: "Overall safety level: NOMINAL (>10 km clear), WATCH (<10 km), WARNING (<5 km), CRITICAL (<1 km or high collision probability).",
             value: scanData ? threat : "STANDBY",
             sub: avoidance?.verified
               ? `Best burn: ${avoidance.recommended.label} (+${formatDistance(avoidance.recommended.miss_gain_m)})`
@@ -378,7 +394,10 @@ export function LiveScanView({
               className="rounded-xl border border-white/8 bg-[#111114] p-4"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-xs font-medium text-zinc-400">{kpi.label}</span>
+                <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-zinc-400">
+                  <span className="truncate">{kpi.label}</span>
+                  <InfoTip title={kpi.label} text={kpi.tip} align={idx === 3 ? "right" : "left"} />
+                </span>
                 <Icon className="h-4 w-4 shrink-0 text-zinc-500" />
               </div>
               <div className="mt-2.5 flex items-baseline gap-2">

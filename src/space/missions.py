@@ -415,6 +415,8 @@ def fetch_iss_live_telemetry(
     geodetic position + orbital elements, and generate a 1-orbit ground track.
     """
     from src.data.live_catalog import fetch_live_target_tle
+    from src.physics.forces import _earth_shadow_factor
+    from src.space.orrery import sub_solar_point
 
     now = datetime.now(timezone.utc)
     rec = fetch_live_target_tle(25544, force_refresh=force_refresh, allow_stale_fallback=True)
@@ -427,16 +429,21 @@ def fetch_iss_live_telemetry(
 
     geo_now = teme_to_geodetic(r_arr[0], now)
     elems_now = orbital_elements_from_state(r_arr[0], v_arr[0])
+    r_sun_now = sun_position(seconds_since_j2000(now))
+    iss_sunlit_now = _earth_shadow_factor(r_arr[0], r_sun_now) > 0.5
 
-    ground_track: List[Dict[str, float]] = []
+    ground_track: List[Dict[str, Any]] = []
     for idx, dt_s in enumerate(offsets):
-        g = teme_to_geodetic(r_arr[idx], now + timedelta(seconds=float(dt_s)))
+        pt_t = now + timedelta(seconds=float(dt_s))
+        g = teme_to_geodetic(r_arr[idx], pt_t)
+        pt_sunlit = _earth_shadow_factor(r_arr[idx], r_sun_now) > 0.5
         ground_track.append(
             {
                 "t_offset_s": round(float(dt_s), 1),
                 "latitude_deg": round(g["latitude_deg"], 4),
                 "longitude_deg": round(g["longitude_deg"], 4),
                 "altitude_km": round(g["altitude_km"], 2),
+                "sunlit": bool(pt_sunlit),
             }
         )
 
@@ -452,6 +459,8 @@ def fetch_iss_live_telemetry(
         "tle_epoch_utc": rec.get("tle_epoch_utc"),
         "tle_age_hours": rec.get("tle_age_hours"),
         "epoch_utc": now.isoformat(),
+        "sunlit": bool(iss_sunlit_now),
+        "sub_solar": sub_solar_point(now),
         "geodetic": geo_now,
         "orbital_elements": elems_now,
         "ground_track": ground_track,

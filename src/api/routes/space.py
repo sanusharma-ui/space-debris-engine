@@ -17,6 +17,7 @@ from src.space.missions import (
     get_all_missions,
     get_mission_by_id,
 )
+from src.space.orrery import compute_solar_system_orrery
 from src.space.passes import PRESET_CITIES, predict_live_passes
 from src.space.weather import fetch_space_weather
 
@@ -162,6 +163,21 @@ def pass_preset_cities() -> Dict[str, Any]:
     return {"cities": PRESET_CITIES}
 
 
+@router.get("/orrery")
+def solar_system_orrery(
+    epoch_utc: str | None = Query(default=None, description="Optional ISO UTC timestamp for time-warp"),
+) -> Dict[str, Any]:
+    """
+    Live heliocentric Solar System Orrery (all 8 planets via JPL Standish J2000
+    Keplerian elements + Voyager 1/2, New Horizons, JWST, and Parker Solar Probe).
+    """
+    try:
+        dt = datetime.fromisoformat(epoch_utc.replace("Z", "+00:00")) if epoch_utc else None
+        return compute_solar_system_orrery(now_utc=dt)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid epoch_utc: {exc}")
+
+
 @router.get("/overview")
 def space_lab_overview(
     force_refresh: bool = Query(default=False),
@@ -170,7 +186,8 @@ def space_lab_overview(
     """
     Single aggregated Space Lab endpoint returning live Space Weather (with LEO drag
     multiplier), Deep-Space Missions (Voyager 1/2, JWST, New Horizons, Parker, ISS),
-    Live NASA Deep Space Network (DSN) links, Upcoming Launches, Events, Asteroids, and APOD.
+    Live NASA Deep Space Network (DSN) links, Solar System Orrery, Upcoming Launches,
+    Events, Asteroids, and APOD.
     """
     now = datetime.now(timezone.utc)
     tasks = {
@@ -178,10 +195,11 @@ def space_lab_overview(
         "missions": lambda: get_all_missions(use_horizons=False, include_iss=include_iss),
         "events": lambda: fetch_all_space_events(force_refresh=force_refresh, include_apod=True),
         "dsn": lambda: fetch_dsn_live(force_refresh=force_refresh),
+        "orrery": lambda: compute_solar_system_orrery(now_utc=now),
     }
     out: Dict[str, Any] = {"generated_at_utc": now.isoformat(), "errors": {}}
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         futs = {pool.submit(fn): key for key, fn in tasks.items()}
         for fut, key in futs.items():
             try:

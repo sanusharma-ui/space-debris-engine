@@ -4,6 +4,7 @@ import {
   Activity,
   Compass,
   FlaskConical,
+  HelpCircle,
   Menu,
   Orbit,
   Radar,
@@ -15,6 +16,7 @@ import {
 
 import { api, getApiBase, setApiBase } from "./lib/api";
 import { MobileNavDrawer } from "./components/MobileNavDrawer";
+import { MissionGuideDialog } from "./components/MissionGuideDialog";
 import { LiveScanView } from "./components/LiveScanView";
 import { DeepSpaceView } from "./components/DeepSpaceView";
 import { SpaceEventsView } from "./components/SpaceEventsView";
@@ -45,7 +47,9 @@ export default function App() {
 
   const [workbenchPrefill, setWorkbenchPrefill] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [plainMode, setPlainMode] = useState(false);
   const drawerRef = useRef(null);
+  const guideRef = useRef(null);
 
   const checkHealthAndBootstrap = useCallback(
     async (base) => {
@@ -266,6 +270,13 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-[#09090b] text-zinc-100">
+        {/* Native <dialog> Mission Guide & Plain-English Glossary */}
+        <MissionGuideDialog
+          ref={guideRef}
+          plainMode={plainMode}
+          onTogglePlainMode={setPlainMode}
+        />
+
         {/* Native <dialog> swipe-snap Mobile Navigation Drawer */}
         <MobileNavDrawer
           ref={drawerRef}
@@ -329,6 +340,20 @@ export default function App() {
 
                 <button
                   type="button"
+                  onClick={() => guideRef.current?.open()}
+                  aria-label="Open Space Lab guide and plain-English glossary"
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition ${
+                    plainMode
+                      ? "border-sky-400/40 bg-sky-500/12 text-sky-200 hover:bg-sky-500/20"
+                      : "border-white/10 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                  }`}
+                >
+                  <HelpCircle className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{plainMode ? "Guide · Plain On" : "Guide"}</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => handleRefreshSpaceOverview(true)}
                   disabled={spaceLoading}
                   aria-label="Refresh Space Lab feeds"
@@ -371,6 +396,7 @@ export default function App() {
                       loading={scanLoading}
                       error={scanError}
                       catalogMeta={catalogMeta}
+                      plainMode={plainMode}
                       onRunScan={handleRunLiveScan}
                       onInspectInWorkbench={handleInspectInWorkbench}
                     />
@@ -380,9 +406,11 @@ export default function App() {
                     <DeepSpaceView
                       missionsData={spaceOverview?.missions}
                       dsnData={spaceOverview?.dsn}
+                      orreryData={spaceOverview?.orrery}
                       apiBase={apiBase}
                       loading={spaceLoading}
                       dsnLoading={dsnLoading}
+                      plainMode={plainMode}
                       onRefresh={() => handleRefreshSpaceOverview(true)}
                       onRefreshDsn={handleRefreshDsn}
                     />
@@ -393,6 +421,7 @@ export default function App() {
                       weather={spaceOverview?.weather}
                       eventsData={spaceOverview?.events}
                       loading={spaceLoading}
+                      plainMode={plainMode}
                       onRefresh={() => handleRefreshSpaceOverview(true)}
                     />
                   )}

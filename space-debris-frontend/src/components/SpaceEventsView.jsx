@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 
 import { formatCountdown } from "../lib/api";
+import { InfoTip } from "./InfoTip";
 
 function kpBarColor(kp) {
   if (kp >= 6) return "#f43f5e";
@@ -30,7 +31,7 @@ function kpBarColor(kp) {
   return "#52525b";
 }
 
-export function SpaceEventsView({ weather, eventsData, loading, onRefresh }) {
+export function SpaceEventsView({ weather, eventsData, loading, plainMode = false, onRefresh }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -98,12 +99,24 @@ export function SpaceEventsView({ weather, eventsData, loading, onRefresh }) {
           )}
         </div>
 
+        {plainMode && weather && (
+          <div className="mt-3 rounded-lg border border-sky-400/20 bg-sky-500/[0.05] px-3.5 py-2 text-xs text-zinc-200">
+            <strong className="font-medium text-sky-300">In plain English:</strong>{" "}
+            {Number(weather.kp_index) >= 5
+              ? `A geomagnetic solar storm (${weather.geomagnetic_scale}) is active right now — Earth's upper atmosphere is puffed up ${Number(drag?.drag_density_scale || 1).toFixed(2)}× denser than quiet conditions, increasing drag on low satellites.`
+              : `Space weather is calm right now (${weather.geomagnetic_scale}, Kp ${weather.kp_index}). Low-orbit satellites are experiencing steady, predictable atmospheric drag (${Number(drag?.drag_density_scale || 1).toFixed(2)}× baseline).`}
+          </div>
+        )}
+
         <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
           {/* 4 Live Weather KPIs */}
           <div className="grid grid-cols-2 gap-3 lg:col-span-5">
             <div className="rounded-lg border border-white/8 bg-zinc-950/75 p-3.5">
               <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                <span>Planetary Kp</span>
+                <span className="inline-flex items-center gap-1">
+                  Planetary Kp
+                  <InfoTip title="Kp-Index (0–9)" text="Measures disturbances in Earth's magnetic field caused by solar wind. Values of 5 or higher mean a geomagnetic storm." align="left" />
+                </span>
                 <Flame className="h-3.5 w-3.5" />
               </div>
               <div className="mt-1.5 font-mono text-2xl font-semibold text-zinc-50 tabular-nums">
@@ -135,7 +148,10 @@ export function SpaceEventsView({ weather, eventsData, loading, onRefresh }) {
             </div>
 
             <div className="rounded-lg border border-sky-400/20 bg-sky-500/[0.06] p-3.5">
-              <div className="text-[11px] text-sky-300/80">Engine-2 Drag Scale</div>
+              <div className="inline-flex items-center gap-1 text-[11px] text-sky-300/80">
+                Engine-2 Drag Scale
+                <InfoTip title="Atmospheric Drag Multiplier" text="How much denser Earth's upper atmosphere is right now compared to quiet solar conditions. Higher drag slows satellites down faster." align="right" />
+              </div>
               <div className="mt-1.5 font-mono text-2xl font-semibold text-sky-200 tabular-nums">
                 {drag ? `${Number(drag.drag_density_scale).toFixed(2)}×` : "1.00×"}
               </div>

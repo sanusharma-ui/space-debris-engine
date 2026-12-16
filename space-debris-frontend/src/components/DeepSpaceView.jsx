@@ -7,7 +7,9 @@ import {
 } from "lucide-react";
 
 import { DsnLivePanel } from "./DsnLivePanel";
+import { IssWorldMap } from "./IssWorldMap";
 import { PassPredictorCard } from "./PassPredictorCard";
+import { SolarSystemOrrery } from "./SolarSystemOrrery";
 
 const C_LIGHT_KMS = 299792.458;
 const AU_KM = 149597870.7;
@@ -22,189 +24,14 @@ function formatLightTime(seconds) {
   return `${seconds.toFixed(2)}s`;
 }
 
-/**
- * Clean minimalist equirectangular world graticule plotting the real SGP4 ISS
- * 92-minute future ground track (handles antimeridian wrap cleanly without horizontal streaks).
- */
-function IssGroundTrackMap({ iss }) {
-  const track = iss?.ground_track || [];
-  const geo = iss?.geodetic;
-
-  const project = (lat, lon) => ({
-    x: ((lon + 180) / 360) * 720,
-    y: ((90 - lat) / 180) * 320,
-  });
-
-  // Break polyline cleanly across +/-180 deg longitude wrap
-  const segments = [];
-  let current = [];
-  for (let i = 0; i < track.length; i++) {
-    const pt = track[i];
-    if (i > 0 && Math.abs(pt.longitude_deg - track[i - 1].longitude_deg) > 180) {
-      if (current.length > 1) segments.push(current);
-      current = [];
-    }
-    current.push(project(pt.latitude_deg, pt.longitude_deg));
-  }
-  if (current.length > 1) segments.push(current);
-
-  const nowPos = geo ? project(geo.latitude_deg, geo.longitude_deg) : null;
-
-  return (
-    <div className="rounded-xl border border-white/8 bg-[#111114] overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 px-4 py-3">
-        <div>
-          <h3 className="text-sm font-medium text-zinc-100">
-            International Space Station · Live SGP4 Ground Track
-          </h3>
-          <p className="text-xs text-zinc-400">
-            {iss
-              ? `Next 92-minute orbit propagated from live CelesTrak TLE (${iss.freshness || "live"})`
-              : "Connect to backend to stream live ISS orbital ground track"}
-          </p>
-        </div>
-        {geo && (
-          <div className="flex items-center gap-3 font-mono text-xs text-zinc-300 tabular-nums">
-            <span>
-              {geo.latitude_deg >= 0 ? `${geo.latitude_deg.toFixed(2)}° N` : `${Math.abs(geo.latitude_deg).toFixed(2)}° S`}
-            </span>
-            <span>
-              {geo.longitude_deg >= 0 ? `${geo.longitude_deg.toFixed(2)}° E` : `${Math.abs(geo.longitude_deg).toFixed(2)}° W`}
-            </span>
-            <span className="text-sky-300">{geo.altitude_km.toFixed(1)} km</span>
-          </div>
-        )}
-      </div>
-
-      <div className="bg-[#0b0b0e] p-3">
-        <svg
-          viewBox="0 0 720 320"
-          className="h-auto w-full rounded-lg border border-white/6 bg-[#0d0e12]"
-          role="img"
-          aria-label="ISS live orbital ground track across Earth latitude and longitude grid"
-        >
-          {/* Latitude lines */}
-          {[-60, -30, 0, 30, 60].map((lat) => {
-            const y = ((90 - lat) / 180) * 320;
-            return (
-              <g key={`lat-${lat}`}>
-                <line
-                  x1={0}
-                  y1={y}
-                  x2={720}
-                  y2={y}
-                  stroke={lat === 0 ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.06)"}
-                  strokeWidth={lat === 0 ? 1 : 0.75}
-                />
-                <text x={8} y={y - 4} fill="#71717a" fontSize="9" fontFamily="monospace">
-                  {lat === 0 ? "EQ" : `${lat > 0 ? "+" : ""}${lat}°`}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* Longitude lines */}
-          {[-120, -60, 0, 60, 120].map((lon) => {
-            const x = ((lon + 180) / 360) * 720;
-            return (
-              <g key={`lon-${lon}`}>
-                <line
-                  x1={x}
-                  y1={0}
-                  x2={x}
-                  y2={320}
-                  stroke={lon === 0 ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.05)"}
-                  strokeWidth={0.75}
-                />
-                <text x={x + 4} y={312} fill="#71717a" fontSize="9" fontFamily="monospace">
-                  {lon === 0 ? "0°" : `${lon > 0 ? "+" : ""}${lon}°`}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* Inclination bounds (+/-51.64 deg) */}
-          {[51.64, -51.64].map((inc) => {
-            const y = ((90 - inc) / 180) * 320;
-            return (
-              <line
-                key={`inc-${inc}`}
-                x1={0}
-                y1={y}
-                x2={720}
-                y2={y}
-                stroke="rgba(56,189,248,0.14)"
-                strokeDasharray="4 4"
-                strokeWidth={0.8}
-              />
-            );
-          })}
-
-          {/* Propagated ground track polyline segments */}
-          {segments.map((seg, idx) => (
-            <polyline
-              key={idx}
-              fill="none"
-              stroke="#38bdf8"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              points={seg.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")}
-            />
-          ))}
-
-          {/* Current live ISS sub-satellite marker */}
-          {nowPos && (
-            <g>
-              <circle cx={nowPos.x} cy={nowPos.y} r="10" fill="rgba(56,189,248,0.18)" />
-              <circle cx={nowPos.x} cy={nowPos.y} r="4.5" fill="#38bdf8" stroke="#fafafa" strokeWidth="1.5" />
-              <text
-                x={Math.min(640, nowPos.x + 12)}
-                y={Math.max(18, nowPos.y - 8)}
-                fill="#e0f2fe"
-                fontSize="11"
-                fontWeight="600"
-                fontFamily="monospace"
-              >
-                ISS
-              </text>
-            </g>
-          )}
-        </svg>
-      </div>
-
-      {iss?.orbital_elements && (
-        <div className="grid grid-cols-2 gap-2 border-t border-white/8 px-4 py-3 text-xs sm:grid-cols-4 font-mono tabular-nums">
-          <div>
-            <div className="text-[10px] uppercase text-zinc-500">Speed</div>
-            <div className="mt-0.5 text-zinc-100">{iss.orbital_elements.speed_kms?.toFixed(2)} km/s</div>
-          </div>
-          <div>
-            <div className="text-[10px] uppercase text-zinc-500">Inclination</div>
-            <div className="mt-0.5 text-zinc-100">{iss.orbital_elements.inclination_deg?.toFixed(2)}°</div>
-          </div>
-          <div>
-            <div className="text-[10px] uppercase text-zinc-500">Period</div>
-            <div className="mt-0.5 text-zinc-100">{iss.orbital_elements.period_min?.toFixed(1)} min</div>
-          </div>
-          <div>
-            <div className="text-[10px] uppercase text-zinc-500">Perigee / Apogee</div>
-            <div className="mt-0.5 text-zinc-100">
-              {iss.orbital_elements.perigee_alt_km?.toFixed(0)} / {iss.orbital_elements.apogee_alt_km?.toFixed(0)} km
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function DeepSpaceView({
   missionsData,
   dsnData,
+  orreryData,
   apiBase,
   loading,
   dsnLoading,
+  plainMode = false,
   onRefresh,
   onRefreshDsn,
 }) {
@@ -251,6 +78,9 @@ export function DeepSpaceView({
           Refresh Ephemeris
         </button>
       </div>
+
+      {/* Interactive JPL-Style Solar System Orrery */}
+      <SolarSystemOrrery orreryData={orreryData} plainMode={plainMode} />
 
       {/* Voyager 1 & Voyager 2 Spotlight Cards */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -435,8 +265,8 @@ export function DeepSpaceView({
       {/* Live NASA Deep Space Network (DSN) Antenna Links */}
       <DsnLivePanel dsn={dsnData} loading={dsnLoading} onRefresh={onRefreshDsn} />
 
-      {/* Live ISS Ground Track Map */}
-      <IssGroundTrackMap iss={iss} />
+      {/* Live ISS World Map with Real Continents + Day/Night Solar Terminator */}
+      <IssWorldMap iss={iss} plainMode={plainMode} />
 
       {/* Overhead Pass Predictor ("Spot the ISS Over My City") */}
       <PassPredictorCard apiBase={apiBase} />

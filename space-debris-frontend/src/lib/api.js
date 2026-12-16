@@ -79,6 +79,11 @@ export const api = {
     requestJson(`/space/events?force_refresh=${forceRefresh ? "true" : "false"}`, { baseUrl }),
   getDsnLive: (forceRefresh = false, baseUrl) =>
     requestJson(`/space/dsn?force_refresh=${forceRefresh ? "true" : "false"}`, { baseUrl }),
+  getOrrery: (epochUtc = null, baseUrl) =>
+    requestJson(
+      epochUtc ? `/space/orrery?epoch_utc=${encodeURIComponent(epochUtc)}` : "/space/orrery",
+      { baseUrl },
+    ),
   getOverheadPasses: (
     { lat = 28.6139, lon = 77.209, norad_id = 25544, hours = 48, min_elevation = 10 } = {},
     baseUrl,
